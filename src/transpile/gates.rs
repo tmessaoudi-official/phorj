@@ -22,6 +22,8 @@ pub(in crate::transpile) struct HelperGates {
     pub(in crate::transpile) uses_eq: bool,
     /// Some `==` told `__phorj_eq` where its operands hold decimals (`eq_shape.rs`).
     pub(in crate::transpile) uses_eq_shapes: bool,
+    /// `__phorj_debug_shape`: a shape a caller or an instance hands on is read (`equal_told.rs`).
+    pub(in crate::transpile) uses_shapes: bool,
     /// `__phorj_dec_cmp` — an exact `bccomp` of two decimals for `== != < <= > >=` (DEC-631).
     pub(in crate::transpile) uses_dec_cmp: bool,
     pub(in crate::transpile) uses_str: bool,

@@ -115,10 +115,7 @@ function main(): void {{ Output.printLine(\"{{{call}}}\"); }}
 "
         );
         let refused = phorj::cli::cmd_transpile(&src).expect_err(call);
-        assert!(
-            refused.contains("does not say what its `T` is"),
-            "{refused}"
-        );
+        assert!(refused.contains("is not told what its `T` is"), "{refused}");
     }
 }
 

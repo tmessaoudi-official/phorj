@@ -10,13 +10,11 @@
 //! - `0` (strict): a `string` on either side, or scalars on both: PHP's strict search, unchanged;
 //! - `1` (structural): anything else, an unresolved kind included: `__phorj_eq`, with the places that hold
 //!   a `decimal` (`eq_shape.rs`) as `$k`.
-//!
-//! The residual is `==`'s own (KNOWN_ISSUES): a `decimal` inside an erased generic body compares by scale
-//! (DEC-557).
 
 use super::eq_shape::EqShape;
 use super::*;
 use crate::native::NativeFn;
+use crate::token::Span;
 
 /// `$m` = 0: PHP's strict search; 1: `__phorj_eq` with `$k`. Returns the KEY of the first match (an int
 /// for a list, the key for a map), or `false`.
@@ -31,7 +29,13 @@ const SEARCH: &str = r#"function __phorj_search($v, $xs, $m, $k = 0) {
 impl Transpiler {
     /// A native call's PHP text. The value searches take their comparison from the operands' kinds;
     /// with the strict comparison, and for every other native, it is the native's own `php` text.
-    pub(super) fn native_php(&mut self, nat: &NativeFn, args: &[Expr], argv: &[String]) -> String {
+    /// `span`: the call's.
+    pub(super) fn native_php(
+        &mut self,
+        nat: &NativeFn,
+        (args, span): (&[Expr], Span),
+        argv: &[String],
+    ) -> String {
         if let Some(php) = self.typed_keys_php(nat, args, argv) {
             return php;
         }
@@ -65,8 +69,12 @@ impl Transpiler {
         }
         self.gates.uses_eq = true;
         let places = kinds.iter().map(EqShape::of_kind);
-        let places = places.fold(EqShape::default(), EqShape::or);
-        let m = format!("1{}", self.eq_places_arg(&places));
+        let places = places.fold(self.equal_shape(span), EqShape::or);
+        // One argument more than the native takes: what the caller of this code says they hold.
+        let m = match argv.get(nat.params.len()) {
+            Some(told) => format!("1, {}", self.told_shape(told)),
+            None => format!("1{}", self.eq_places_arg(&places)),
+        };
         let a = |i: usize| argv.get(i).map(String::as_str).unwrap_or("");
         match nat.name {
             "contains" | "containsValue" => {

@@ -24,6 +24,7 @@ mod desugar_db_facts;
 mod desugar_di;
 mod desugar_router;
 mod desugar_variadics;
+mod dropped_params;
 mod dump_reach;
 mod dump_shape;
 mod dump_witness;
@@ -67,8 +68,8 @@ pub use self::{qualify_variants::qualify_variants, rewrite_alias::expand_aliases
 pub use self::{rewrite_fills::apply_default_fills, rewrite_generics::erase_generics};
 pub use self::{rewrite_tuple_fields::rewrite_tuple_fields, rewrite_ufcs::rewrite_ufcs};
 pub use collapse_injected::collapse_injected_type_qualifiers;
-pub use dump_shape::{interface_names, DumpShape};
-pub use dump_witness::{thread_dump_shapes, DUMP_HELPER, DUMP_PREFIX};
+pub use dump_shape::DumpShape;
+pub use dump_witness::{equal, thread_dump_shapes, DUMP_HELPER, DUMP_PREFIX};
 pub use enforce_injected::enforce_injected_discipline;
 pub use inline_parent_ctor::{inline_parent_ctors, CTOR_LOWERING_PREFIX};
 pub use intrinsic_imports::resolve_intrinsic_imports;

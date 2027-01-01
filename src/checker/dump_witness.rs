@@ -8,6 +8,7 @@
 use super::carry_thread::{declare, each_body, Carried, Scope, Sites, Words, MADE};
 use super::dump_reach::Binds;
 use super::dump_shape::DumpShape;
+use super::heir_bounds::loose::refuse_loose;
 use super::heir_bounds::HeirFacts;
 use super::key_carry::{CarryId, KeyFacts};
 use super::rewrite_pipe::walk::{visit_members_pre, Visit};
@@ -20,6 +21,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 pub const DUMP_PREFIX: &str = "__phorj_dump_";
 /// The PHP helper that puts a caller's own shapes into one; the pass writes it as a plain call.
 pub const DUMP_HELPER: &str = "__phorj_debug_shape";
+
+pub mod equal;
+pub(super) mod silent;
+pub(super) mod unclear;
 
 const WORDS: Words = Words {
     prefix: DUMP_PREFIX,
@@ -38,8 +43,14 @@ pub struct Dumped {
     split: bool,
     /// No type was inferred, so no value arrives.
     unknown: bool,
+    /// PHP cannot say the member of a union in it.
+    pub(super) unclear: bool,
+    /// Nothing says the type of a value in it: it was taken out of one narrowed to a generic class.
+    pub(super) erased: bool,
     /// The classes, enums and interfaces the type names.
     pub(super) names: BTreeSet<String>,
+    /// Those of them only an instance says the type arguments of.
+    pub(super) beside: BTreeSet<String>,
 }
 
 impl Dumped {
@@ -49,8 +60,16 @@ impl Dumped {
             params,
             split: false,
             unknown,
+            unclear: false,
+            erased: false,
             names: BTreeSet::new(),
+            beside: BTreeSet::new(),
         }
+    }
+
+    /// Whether the code around does not know all of what it is: a type parameter, or what an instance holds.
+    pub(super) fn may_be_anything(&self) -> bool {
+        self.erased || !self.params.is_empty() || !self.names.is_empty()
     }
 
     /// Whether what it says of a value of the type parameter of index `at` may be of a map's keys.
@@ -62,6 +81,12 @@ impl Dumped {
     pub(super) fn merge(&mut self, mut new: Dumped) {
         self.names.append(&mut new.names);
         new.names.clone_from(&self.names);
+        self.beside.append(&mut new.beside);
+        new.beside.clone_from(&self.beside);
+        self.unclear |= new.unclear;
+        new.unclear = self.unclear;
+        self.erased |= new.erased;
+        new.erased = self.erased;
         if self.unknown {
             *self = new;
         } else if !new.unknown && *self != new {
@@ -91,8 +116,10 @@ impl Carried for Dumped {
 /// What the checker knows of what a dump may print.
 #[derive(Debug, Default, Clone)]
 pub struct DumpFacts {
-    /// The program can dump: nothing is recorded else.
+    /// The program can dump.
     pub on: bool,
+    /// The types whose type arguments say nothing of an instance behind them (`silent`).
+    pub silent: HashSet<String>,
     /// A generic call or construction: what it binds each type parameter of its callee to.
     pub(super) calls: HashMap<usize, Vec<(CarryId, Dumped)>>,
 }
@@ -134,7 +161,7 @@ fn renders(out: &mut Program, own: &KeyFacts) -> (HashMap<usize, Dumped>, Vec<Ca
 /// and enum has declared, its type parameters by their index.
 pub fn thread_dump_shapes<'a>(
     program: Cow<'a, Program>,
-    facts: &DumpFacts,
+    (facts, equal): (&DumpFacts, &equal::EqualFacts),
     own: &KeyFacts,
     heirs: &HeirFacts,
     fields: &[(String, DumpShape)],
@@ -146,6 +173,26 @@ pub fn thread_dump_shapes<'a>(
     let (reads, read) = renders(&mut out, own);
     let binds = Binds::of(&mut out, facts, own, heirs);
     let (keys, in_args) = binds.keys(own, fields);
+    let bound = || {
+        let calls = facts.calls.values().flatten().map(|(id, is)| (id, is));
+        calls.chain(heirs.dumps.iter().map(|((_, id), is)| (id, is)))
+    };
+    let asked = binds.back(read.clone(), own);
+    let met = bound()
+        .filter(|(id, _)| asked.contains(id))
+        .map(|(_, is)| is);
+    refuse_loose(heirs, met, (WORDS.lost, "E-TRANSPILE-DUMP-UNCLEAR"))?;
+    if bound().any(|(id, is)| is.erased && asked.contains(id)) {
+        let tells = |is: &Dumped| is.unclear || is.shape.without_keys(in_args).tells();
+        if let Some((to, class)) = unclear::narrowed_to(equal, own, &binds, bound(), &tells) {
+            return Err(format!(
+                "transpile error: {}: it was taken out of one narrowed to `{to}`, and out of a `{class}` it may \
+                 be of a type PHP holds as another: print the whole instance, or convert the value before (the \
+                 program still runs with `phg run`) [E-TRANSPILE-DUMP-UNCLEAR]",
+                WORDS.lost
+            ));
+        }
+    }
     let fit = |id: &CarryId, is: &Dumped| match keys.contains(id) {
         true => is.clone(),
         false => Dumped {
@@ -169,7 +216,8 @@ pub fn thread_dump_shapes<'a>(
         heirs: &dumps,
         heir_facts: heirs,
         own,
-        held: binds.held(&out, own, read),
+        held: binds.held(&out, own, read, &BTreeSet::new(), BTreeSet::new()),
+        by_class: false,
     };
     if sites.idle() {
         return Ok(Cow::Owned(out));
@@ -186,6 +234,34 @@ pub fn thread_dump_shapes<'a>(
     Ok(Cow::Owned(out))
 }
 
+/// The shape `is` as the generated PHP says it: `false` where the value says all, its text, or that text
+/// with what the caller said put into it.
+fn witness(is: &Dumped, scope: &Scope, needed: &HashSet<CarryId>, words: &Words) -> Expr {
+    let unsaid = || Expr::Bool(false, MADE);
+    let mut held = is.params.iter().map(|p| {
+        let held = scope.holder(p, needed, words);
+        held.unwrap_or_else(unsaid)
+    });
+    if is.shape == DumpShape::param(0) {
+        return held.next().unwrap_or_else(unsaid);
+    }
+    let held: Vec<Expr> = held.collect();
+    let text = is.shape.json();
+    if text == "0" {
+        return unsaid();
+    }
+    let text = Expr::Str(vec![StrPart::Literal(text)], MADE);
+    if held.is_empty() {
+        return text;
+    }
+    Expr::Call {
+        callee: Box::new(Expr::Ident(DUMP_HELPER.into(), MADE)),
+        args: std::iter::once(text).chain(held).collect(),
+        type_args: Vec::new(),
+        span: MADE,
+    }
+}
+
 struct Writer<'a, 's> {
     sites: &'a Sites<'s, Dumped>,
     scope: Scope<'a>,
@@ -193,32 +269,8 @@ struct Writer<'a, 's> {
 }
 
 impl Writer<'_, '_> {
-    /// The shape as the generated PHP says it: `false` where the value says all, its text, or that text
-    /// with what the caller said put into it.
     fn witness(&self, is: &Dumped) -> Expr {
-        let unsaid = || Expr::Bool(false, MADE);
-        let mut held = is.params.iter().map(|p| {
-            let held = self.scope.holder(p, self.needed, &WORDS);
-            held.unwrap_or_else(unsaid)
-        });
-        if is.shape == DumpShape::param(0) {
-            return held.next().unwrap_or_else(unsaid);
-        }
-        let held: Vec<Expr> = held.collect();
-        let text = is.shape.json();
-        if text == "0" {
-            return unsaid();
-        }
-        let text = Expr::Str(vec![StrPart::Literal(text)], MADE);
-        if held.is_empty() {
-            return text;
-        }
-        Expr::Call {
-            callee: Box::new(Expr::Ident(DUMP_HELPER.into(), MADE)),
-            args: std::iter::once(text).chain(held).collect(),
-            type_args: Vec::new(),
-            span: MADE,
-        }
+        witness(is, &self.scope, self.needed, &WORDS)
     }
 }
 

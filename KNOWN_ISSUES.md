@@ -514,29 +514,6 @@ INIT-CHAIN and STATIC-REDECL-TYPE.
    LSP lists a trait's statics after `U.` and `V.` (`checker::tests::trait_subclass`,
    `a_subclass_of_a_trait_user_inherits_the_trait_members`; example `guide/traits.phg`).
 
-## STRING-EQ-DECIMAL-ERASED — a decimal compared inside an erased generic BODY is scale-sensitive on the PHP leg (DEC-557, 2026-10-02)
-
-`==`/`!=` on `string` transpiles to `===`/`!==`, and any operand whose type the transpiler cannot pin goes through the
-structural `__phorj_eq` helper. A `decimal` is a PHP *string* carrier, so where the operand's type is the bare, erased type
-parameter the helper cannot tell `"1.50"` the decimal from `"1.50"` the string and compares exactly. The ONE remaining
-shape, `true` natively and `false` in the transpiled PHP: `function same<T>(T a, T b): bool { return a == b; }` with
-`same(1.50d, 1.5d)` (also `same(o1, o2)` for two `Option<decimal>` — the body sees only `T`). Developer ruling (DEC-557):
-strings win there, because the string case (`same("10", "10.0")`) is the common one and was silently WRONG.
-
-Everything the transpiler can type keeps numeric decimal equality and agrees on all three legs, pinned by
-`examples/guide/string-equality.phg` (35 lines) and, arm by arm, by `tests/transpile_eq.rs`: `decimal`, `decimal?` (params,
-returns, fields), `List<decimal>`, `Map<string, decimal>`, plain classes and enums with decimal fields or payloads (alone,
-or nested in a class or list), an interface- or base-typed operand holding a decimal implementer, a directly constructed
-variant, a generic instantiated at decimal at a typed site (`Box<decimal>`, `Option<decimal>`, `Result<decimal, string>`),
-call results (a generic function echoes its argument's kind; a native such as `Map.get`/`List.first` binds its type
-parameters from the arguments), field reads (also off a generic instantiation, through its type arguments), `xs[0]`,
-`(o ?? a)`. The typing is SYNTACTIC (declared annotations, signatures, literals), not the checker's, so an expression whose
-type only the checker knows still reaches the string-exact helper. Residuals, both silent and `Invariant 14` tier 3: (1) a
-class or container that mixes a `decimal` with other fields compares the OTHER fields with PHP's loose `==` on the PHP leg
-— strings numerically AND `null == 0` / `0 == false` (`new M(1.50d, null) == new M(1.5d, 0)` is `false` natively, `true` in
-PHP; found by the round-5 safety lens); (2) a generic instantiation holding a decimal gives its erased-`T` reads the type
-arguments, so `Pair<string, decimal>` reads are loose too; (3) a decimal behind a generic call whose return is NOT the bare parameter — `wrap<T>(T x): List<T>`, `wrapO<T>(T): T?`, `mkBox<T>(T): Box<T>`, and `new Box(1.50d)` with inferred arguments — is invisible to the syntactic typing (the type parameters are erased before the transpiler runs), so `wrap(1.50d)[0] == wrap(1.5d)[0]` is `true` natively and `false` in PHP (found by the round-6 correctness lens).
-
 ## PLAYGROUND-EQ-UNGUARDED — no CI check runs `__phorj_eq` through php-wasm (found 2026-10-02 by the DEC-557 panel)
 
 `playground/tests/php-run.test.mjs` runs 8 hand-written emit-shape checks plus one real-transpiler check that needs a `phg`

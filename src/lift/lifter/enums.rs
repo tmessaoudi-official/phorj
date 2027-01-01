@@ -56,15 +56,6 @@ pub(in crate::lift) fn set_project_enum_names(names: EnumSymbols) {
 pub(in crate::lift) fn begin_file(prog: &php::PhpProgram) {
     let mut names = ENUM_BASELINE.with(|e| e.borrow().clone());
     names.extend(enum_names_of(prog));
-    // `use App\Tenure as T;` makes `T::PLAI` a case of `Tenure`.
-    for u in &prog.uses {
-        let (Some(alias), Some(name)) = (&u.alias, u.path.last()) else {
-            continue;
-        };
-        if let Some(methods) = names.get(name).cloned() {
-            names.insert(alias.clone(), methods);
-        }
-    }
     ENUM_NAMES.with(|e| *e.borrow_mut() = names);
 }
 
@@ -90,9 +81,8 @@ pub(in crate::lift) fn refuse_case_named_like_a_class(
     Ok(())
 }
 
-/// Enum name → the method names it declares, for one parsed PHP file. Unqualified: the lifter
-/// compares against the name as WRITTEN at the use site, which is what `use` statements have
-/// already resolved to.
+/// The full name of an enum, in small letters (`app\tenure`), and the methods it declares: two namespaces may each
+/// have an enum of one name, or an enum and a class.
 pub(in crate::lift) type EnumSymbols = std::collections::BTreeMap<String, Methods>;
 
 pub(in crate::lift) fn enum_names_of(prog: &php::PhpProgram) -> EnumSymbols {
@@ -100,7 +90,7 @@ pub(in crate::lift) fn enum_names_of(prog: &php::PhpProgram) -> EnumSymbols {
         .iter()
         .filter_map(|i| match i {
             php::PhpItem::Enum(e) => Some((
-                e.name.clone(),
+                super::class_calls::full_name(&prog.namespace, &e.name).to_lowercase(),
                 e.methods
                     .iter()
                     .map(|m| (m.name.clone(), m.is_static))
@@ -111,32 +101,56 @@ pub(in crate::lift) fn enum_names_of(prog: &php::PhpProgram) -> EnumSymbols {
         .collect()
 }
 
-/// A qualified `\App\Domain\Tenure::PLAI` arrives with its root marker already dropped by the
-/// parser's name resolution, but a namespaced write can still carry segments — compare on the LEAF,
-/// which is what the phorj draft will name.
-fn leaf_of(name: &str) -> &str {
-    name.rsplit('\\').next().unwrap_or(name)
+/// The full name of what the word `class` means in this file, which the parser has made one word of each path.
+fn meant(class: &str) -> String {
+    super::project_names::with_kin(|kin| kin.key(class))
 }
 
 pub(super) fn is_enum(name: &str) -> bool {
-    ENUM_NAMES.with(|e| e.borrow().contains_key(leaf_of(name)))
+    ENUM_NAMES.with(|e| e.borrow().contains_key(&meant(name)))
 }
 
 /// The call `class::method(…)` when the enum DECLARES that method, so DEC-509 lowered it to a free function:
 /// `Tenure::fallback()` is `fallback()`. A method of a case, called on the one it runs on, takes it first:
 /// `self::label()` is `label(tenure)`. `Tenure::from("X")` is none of the two (the backed-enum builtin, which still
 /// names its enum), and neither is anything on an ordinary class.
-pub(super) fn call_of_lowered(class: &str, method: &str, mut args: Vec<Expr>) -> Option<Expr> {
-    let is_static = ENUM_NAMES.with(|e| e.borrow().get(leaf_of(class))?.get(method).copied())?;
+pub(super) fn call_of_lowered(
+    class: &str,
+    method: &str,
+    mut args: Vec<Expr>,
+) -> Result<Option<Expr>, String> {
+    let of = meant(class);
+    let declared = |e: &EnumSymbols| e.get(&of)?.get(method).copied();
+    let Some(is_static) = ENUM_NAMES.with(|e| declared(&e.borrow())) else {
+        return Ok(None);
+    };
     if !is_static {
-        args.insert(0, Expr::Ident(receiver()?, SP));
+        let Some(on) = receiver() else {
+            return Ok(None);
+        };
+        args.insert(0, Expr::Ident(on, SP));
     }
-    Some(Expr::Call {
+    super::project_names::refuse_out_of_sight(method, Some(&of))?;
+    Ok(Some(Expr::Call {
         callee: Box::new(Expr::Ident(method.to_string(), SP)),
         args,
         type_args: Vec::new(),
         span: SP,
-    })
+    }))
+}
+
+/// What `->name(…)` is called on. Where it is an enum's value the draft finds a function, which this file must see.
+/// What `new` makes is none.
+pub(super) fn lift_receiver(recv: &php::PhpExpr, name: &str) -> Result<Expr, String> {
+    let of_class = match recv {
+        php::PhpExpr::Var(v) => v == "this",
+        php::PhpExpr::New { .. } => true,
+        _ => false,
+    };
+    if !of_class {
+        super::project_names::refuse_out_of_sight(name, None)?;
+    }
+    lift_expr(recv)
 }
 
 /// The name `$this` lifts to right now, if a lowered enum-method body is being lifted.
@@ -191,6 +205,7 @@ pub(super) fn lower_methods(
                 m.name, m.name
             ));
         }
+        super::project_names::refuse_beside(e, m)?;
         let recv = receiver_name(&e.name);
         let mut params = Vec::new();
         if !m.is_static {

@@ -7,19 +7,18 @@
 //! some subclass of `Box` also is, a type parameter, an erased type) keeps them erased to the poison
 //! `Ty::Unknown` (DEC-667 (a), built 2026-12-19): a use that needs the type is refused, and binding
 //! it with `var` or comparing two such values stays allowed. Printing it is refused too, PENDING DEC-773
-//! (the legs disagree on a list or a `#[ToString]` object).
+//! (the legs disagree on a list or a `#[ToString]` object). A generic interface is no different: with its
+//! own `T` left in it, a `T` of the code around took its values.
 
 use super::*;
 
 impl Checker {
     /// `type_name` as a narrowing of a value of static type `from`: the arguments `from` gives it
-    /// when that is sound (above), else erased arguments. A non-generic class, and an interface,
-    /// get no arguments, as before.
-    pub(super) fn narrowed_class_ty(&self, type_name: &str, from: &Ty) -> Ty {
-        let arity = self
-            .classes
-            .get(type_name)
-            .map_or(0, |c| c.type_params.len());
+    /// when that is sound (above), else erased arguments. One that is not generic gets none.
+    pub(super) fn narrowed_class_ty(&mut self, type_name: &str, from: &Ty) -> Ty {
+        let interface = self.interfaces.get(type_name).map(|i| &i.type_params);
+        let class = self.classes.get(type_name).map(|c| &c.type_params);
+        let arity = class.or(interface).map_or(0, Vec::len);
         if arity == 0 {
             return Ty::Named(type_name.to_string(), Vec::new());
         }
@@ -27,7 +26,10 @@ impl Checker {
         self.collect_args(type_name, arity, from, &mut found);
         let args = match found.args.split_first() {
             Some((first, rest)) if !found.erase && rest.iter().all(|a| a == first) => first.clone(),
-            _ => vec![Ty::Unknown; arity],
+            _ => {
+                self.record_narrowed(type_name);
+                vec![Ty::Unknown; arity]
+            }
         };
         Ty::Named(type_name.to_string(), args)
     }
@@ -43,10 +45,14 @@ impl Checker {
                     out.erase = true;
                 }
             }
-            // A subclass of `type_name`, or a type that some class is besides being a
-            // `type_name` (its supertypes included): the arguments of that instance are unknown.
-            Ty::Named(n, _) => {
-                if self
+            // A class that says what it implements the interface with. A subclass of `type_name`, or a type
+            // that some class is besides being a `type_name` (its supertypes included): the arguments of
+            // that instance are unknown.
+            Ty::Named(n, own) => {
+                let said = self.iface_args_of(n, own, type_name);
+                if let Some(args) = said.filter(|args| args.len() == arity) {
+                    out.args.push(args);
+                } else if self
                     .classes
                     .keys()
                     .any(|c| self.is_subtype(c, type_name) && self.is_subtype(c, n))

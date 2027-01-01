@@ -171,12 +171,13 @@ pub(super) fn is_tuple_field(var: &str, field: &str) -> bool {
 
 /// The bindings a `foreach` binder displaced, so they can be put back when its body closes.
 ///
-/// Both maps are saved, not just the tuple one: a binder shadows a name completely, so a variable
+/// Every map is saved, not just the tuple one: a binder shadows a name completely, so a variable
 /// that WAS a keyed collection must stop answering as one inside a loop that rebinds its name.
 pub(super) struct BinderScope {
     binder: String,
     tuple: Option<Vec<String>>,
     elem: Option<Vec<String>>,
+    coll: Option<(&'static str, bool)>,
 }
 
 /// Bind `binder` to the element shape of the collection being iterated, for the duration of the
@@ -200,18 +201,30 @@ pub(super) fn enter_binder(iter: &Expr, php_iter: &php::PhpExpr, binder: &str) -
         // Row 4p4: a statically resolved call's declared return.
         _ => props::call_elem_labels(php_iter),
     };
+    let scope = displace(binder);
+    if let Some(labels) = labels {
+        TUPLE_FIELDS.with(|t| t.borrow_mut().insert(binder.to_string(), labels));
+    }
+    scope
+}
+
+/// A variable declared anew is not the collection of that name an ended block declared. Its shapes stay: they are noted
+/// before it is declared.
+pub(super) fn forget_coll(name: &str) {
+    COLL_VARS.with(|m| m.borrow_mut().remove(name));
+}
+
+/// Take out what is known of `binder`, for the body that binds the name anew.
+pub(super) fn displace(binder: &str) -> BinderScope {
     TUPLE_FIELDS.with(|t| {
         ELEM_FIELDS.with(|e| {
             let (mut t, mut e) = (t.borrow_mut(), e.borrow_mut());
-            let scope = BinderScope {
+            BinderScope {
                 binder: binder.to_string(),
                 tuple: t.remove(binder),
                 elem: e.remove(binder),
-            };
-            if let Some(labels) = labels {
-                t.insert(binder.to_string(), labels);
+                coll: COLL_VARS.with(|m| m.borrow_mut().remove(binder)),
             }
-            scope
         })
     })
 }
@@ -223,7 +236,12 @@ pub(super) fn leave_binder(scope: BinderScope) {
         binder,
         tuple,
         elem,
+        coll,
     } = scope;
+    COLL_VARS.with(|m| match coll {
+        Some(c) => m.borrow_mut().insert(binder.clone(), c),
+        None => m.borrow_mut().remove(&binder),
+    });
     TUPLE_FIELDS.with(|t| {
         ELEM_FIELDS.with(|e| {
             let (mut t, mut e) = (t.borrow_mut(), e.borrow_mut());

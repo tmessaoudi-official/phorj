@@ -60,6 +60,8 @@ pub struct Reified {
     pub keys: super::key_carry::KeyFacts,
     /// What each `Debug.dump` prints, read by the PHP leg alone.
     pub dumps: super::dump_witness::DumpFacts,
+    /// What each `==` compares, read by the PHP leg alone.
+    pub equal: super::equal::EqualFacts,
     /// What a class that extends a generic one never says, read by the PHP leg alone.
     pub heirs: super::heir_bounds::HeirFacts,
     /// A `Call`'s `span.start` -> whether its value is, or may be, the `empty` value. PHP gives such a
@@ -68,6 +70,9 @@ pub struct Reified {
     /// The `span.start` of a `?.` call whose method or function is `void`: `null` when the receiver is,
     /// else the `empty` value.
     pub safe_voids: HashSet<usize>,
+    /// The `span.start` of an int literal arm over a value that may be a `decimal`, which it does not match
+    /// though `2 == 2.0d`: the VM compiler tests for an int first.
+    pub int_arms: HashSet<usize>,
     /// The function values that return nothing where a type parameter takes what they return, so PHP must
     /// be handed one that returns the `empty` value.
     pub void_callbacks: HashMap<ExprKey, VoidCallback>,

@@ -39,14 +39,17 @@ pub(super) fn threaded<'a>(
     let keyed = crate::checker::thread_key_witnesses(ordered, &reified.keys, &reified.heirs)?;
     let dumps = &reified.dumps;
     let fields = match dumps.on {
-        true => runtime_php_debug::dump_fields(program),
+        true => runtime_php_debug::dump_fields(program, &dumps.silent),
         false => Default::default(),
     };
     let fields = fields.into_iter();
     let fields =
         fields.flat_map(|((of, _), all)| all.into_iter().map(move |(_, s)| (of.clone(), s)));
     let fields: Vec<_> = fields.collect();
-    crate::checker::thread_dump_shapes(keyed, dumps, &reified.keys, &reified.heirs, &fields)
+    let (keys, heirs) = (&reified.keys, &reified.heirs);
+    let dumped =
+        crate::checker::thread_dump_shapes(keyed, (dumps, &reified.equal), keys, heirs, &fields)?;
+    crate::checker::equal::thread_equal_shapes(dumped, &reified.equal, dumps, keys, heirs)
 }
 
 /// A transpiler that knows `program`, whether it writes one file or several.
@@ -58,6 +61,7 @@ pub(super) fn seeded(program: &Program, reified: &crate::checker::Reified) -> Tr
     t.safe_voids.clone_from(&reified.safe_voids);
     t.void_callbacks.clone_from(&reified.void_callbacks);
     t.seed_dumps(program, reified);
+    t.seed_equal(program, reified);
     t.class_implements = crate::ast::instanceof_table(program);
     t.class_tables = crate::native::ClassTables::from_program(program);
     t.library_http = program.has_library_class("Http");

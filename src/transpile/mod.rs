@@ -22,6 +22,7 @@ mod driver;
 mod empty_value;
 mod enums;
 mod eq_shape;
+mod equal_told;
 mod error_class;
 mod escapes;
 mod expr;
@@ -248,6 +249,12 @@ struct Transpiler {
     variant_field_kinds: HashMap<(String, String), Vec<OpKind>>,
     /// The fields that can hold a decimal, for `==` (`eq_shape.rs`).
     eq_fields: eq_shape::EqFields,
+    /// What the checker typed the values each `==` compares, by its `Span.start`.
+    equal_types: HashMap<usize, Vec<crate::types::Ty>>,
+    /// The type parameters whose decimals an instance tells `==` of (`checker::equal`).
+    equal_held: BTreeMap<String, Vec<String>>,
+    /// The types whose type arguments say nothing of an instance (`checker::DumpFacts`).
+    silent_types: HashSet<String>,
     /// The fields whose PHP value does not say how `Debug.dump` prints it, as shape text.
     dump_fields: eq_shape::FieldTable<crate::checker::DumpShape>,
     /// The type parameters of each generic class, in a program that can dump.

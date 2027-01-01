@@ -157,8 +157,8 @@ function main(): void {
     decimal y = 1.5d;
     Output.printLine("{x == y}");
     // ... at every site whose type the transpiler can resolve: optionals, lists, maps, instances,
-    // call results and field reads. A generic class or function instantiated at `decimal` is the
-    // known exception (KNOWN_ISSUES STRING-EQ-DECIMAL-ERASED), so it is deliberately not exercised here.
+    // call results and field reads. Inside a generic function the caller says what it passes.
+    Output.printLine("{same(1.50d, 1.5d)} {same([1.50d], [1.5d])} {same(\"1.50\", \"1.5\")}");
     decimal? oa = 1.50d;
     decimal? ob = 1.5d;
     List<decimal> dx = [1.50d];

@@ -5,10 +5,15 @@ use super::class_calls::Kin;
 use super::*;
 use std::collections::BTreeSet;
 
+mod answers;
 mod meanings;
+mod own;
+pub(super) use answers::{core_call, refuse_beside, refuse_out_of_sight};
 #[cfg(test)]
 pub(in crate::lift) use meanings::draft_takes;
-pub(super) use meanings::{one_name_for_two, refuse_named_like_an_import, refuse_two_meanings};
+pub(super) use meanings::{
+    one_name_for_two, refuse_enum_method, refuse_named_like_an_import, refuse_two_meanings,
+};
 
 #[derive(Clone, Default)]
 pub(in crate::lift) struct Names {
@@ -22,9 +27,20 @@ pub(in crate::lift) struct Names {
     functions: BTreeSet<(Vec<String>, String)>,
     /// The functions PHP declares, with their namespace.
     php_functions: BTreeSet<(Vec<String>, String)>,
+    /// The functions only the draft has in a file with statements of its own, which becomes `package Main`.
+    of_entry: BTreeSet<String>,
+    /// Those PHP has there too.
+    php_of_entry: BTreeSet<String>,
     /// What can be called with a named argument.
     callables: BTreeSet<Callable>,
     kin: Kin,
+    answers: answers::Answers,
+    /// The functions the file being lifted sees by their name alone that an enum's methods become, and those PHP sees
+    /// there.
+    lowered: BTreeSet<String>,
+    declared: BTreeSet<String>,
+    /// The `use`s of that file.
+    uses: Vec<php::PhpUse>,
 }
 
 /// A function, a method or a constructor, and the names of its parameters.
@@ -82,8 +98,14 @@ thread_local! {
         types: BTreeSet::new(),
         functions: BTreeSet::new(),
         php_functions: BTreeSet::new(),
+        of_entry: BTreeSet::new(),
+        php_of_entry: BTreeSet::new(),
         callables: BTreeSet::new(),
         kin: Kin::new(),
+        answers: answers::Answers::new(),
+        lowered: BTreeSet::new(),
+        declared: BTreeSet::new(),
+        uses: Vec::new(),
     }) };
     static CURRENT: std::cell::RefCell<Names> = const { std::cell::RefCell::new(Names {
         returning: BTreeSet::new(),
@@ -91,8 +113,14 @@ thread_local! {
         types: BTreeSet::new(),
         functions: BTreeSet::new(),
         php_functions: BTreeSet::new(),
+        of_entry: BTreeSet::new(),
+        php_of_entry: BTreeSet::new(),
         callables: BTreeSet::new(),
         kin: Kin::new(),
+        answers: answers::Answers::new(),
+        lowered: BTreeSet::new(),
+        declared: BTreeSet::new(),
+        uses: Vec::new(),
     }) };
 }
 
@@ -104,6 +132,7 @@ impl Names {
             Some(_) => true,
             None => false,
         };
+        out.answers.add(prog);
         let mut methods: Vec<&php::PhpMethod> = Vec::new();
         for item in &prog.items {
             if !matches!(item, php::PhpItem::Function(_)) {
@@ -156,6 +185,12 @@ impl Names {
                 }
             }
         }
+        if answers::is_entry(prog) {
+            let lowered = out.functions.difference(&out.php_functions);
+            out.of_entry.extend(lowered.map(|(_, name)| name.clone()));
+            let own = out.php_functions.iter().map(|(_, name)| name.clone());
+            out.php_of_entry.extend(own);
+        }
         let named = methods.iter().filter(|m| returns(&m.ret));
         out.returning.extend(named.map(|m| format!(".{}", m.name)));
         out
@@ -172,8 +207,11 @@ impl Names {
         self.types.extend(other.types);
         self.functions.extend(other.functions);
         self.php_functions.extend(other.php_functions);
+        self.of_entry.extend(other.of_entry);
+        self.php_of_entry.extend(other.php_of_entry);
         self.callables.extend(other.callables);
         self.kin.extend(other.kin);
+        self.answers.extend(other.answers);
     }
 }
 
@@ -186,6 +224,24 @@ pub(super) fn begin_file(prog: &php::PhpProgram) {
     let mut all = PROJECT.with(|p| p.borrow().clone());
     all.extend(Names::of(prog));
     all.kin.settle(prog);
+    let (sees, main) = (answers::sees(prog), answers::becomes_main(prog));
+    let here = |set: &BTreeSet<(Vec<String>, String)>| -> BTreeSet<String> {
+        let own = set.iter().filter(|(ns, _)| sees(ns));
+        own.map(|(_, name)| name.clone()).collect()
+    };
+    all.declared = here(&all.php_functions);
+    all.lowered = here(&(&all.functions - &all.php_functions));
+    if main {
+        all.lowered.extend(all.of_entry.iter().cloned());
+    } else {
+        all.php_of_entry.clear();
+    }
+    all.uses.clone_from(&prog.uses);
+    let used = prog.uses.iter().filter(|u| u.written);
+    let used: Vec<String> = used
+        .filter_map(|u| u.alias.as_ref().or(u.path.last()).cloned())
+        .collect();
+    all.answers.settle(prog, &used);
     CURRENT.with(|c| *c.borrow_mut() = all);
 }
 

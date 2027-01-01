@@ -121,8 +121,11 @@ impl Checker {
             let covered: Vec<&str> = match span {
                 Some(_) => Vec::new(),
                 None => match ancestors.iter().find(|a| {
-                    self.method_sigs(a, &name)
-                        .is_some_and(|p| same_sigs(&p, &child))
+                    // The same letters may be another class's method (`use Other.m;`).
+                    self.origin_of(a, &name) == self.origin_of(&c.name, &name)
+                        && self
+                            .sigs_seen(a, &c.name, &name)
+                            .is_some_and(|p| same_sigs(&p, &child))
                 }) {
                     Some(src) => std::iter::once(src.as_str())
                         .chain(mro.get(src).into_iter().flatten().map(String::as_str))
@@ -131,12 +134,9 @@ impl Checker {
                 },
             };
             let at = span.unwrap_or(c.span);
-            let from = self
-                .parent_origins
-                .get(&(c.name.clone(), name.clone()))
-                .cloned();
+            let from = self.origin_of(&c.name, &name).cloned();
             for anc in ancestors {
-                let Some(parent) = self.method_sigs(anc, &name) else {
+                let Some(parent) = self.sigs_seen(anc, &c.name, &name) else {
                     continue;
                 };
                 // A private method is not overridden, a member of an overload set included.
@@ -148,12 +148,11 @@ impl Checker {
                     continue;
                 }
                 if !covered.contains(&anc.as_str())
-                    && !self.check_override_sig(&name, at, anc, &child, &shown)
+                    && !self.check_override_sig(&name, at, (&c.name, anc), &child, &shown)
                 {
                     break;
                 }
-                let theirs = self.parent_origins.get(&(anc.clone(), name.clone()));
-                if theirs != from.as_ref()
+                if self.origin_of(anc, &name) != from.as_ref()
                     && !refused.contains(&(c.name.clone(), name.clone()))
                     && !self.check_override_reach(&name, at, &c.name, anc, &child, &parent)
                 {
@@ -204,7 +203,7 @@ impl Checker {
                         continue; // an unmet requirement is `E-ABSTRACT-UNIMPL`'s
                     };
                     let span = declared.unwrap_or(c.span);
-                    self.check_override_sig(name, span, &u.name, &child, &parent);
+                    self.check_override_sig(name, span, (&c.name, &u.name), &child, &parent);
                 }
             }
         }
@@ -290,14 +289,30 @@ impl Checker {
             .unwrap_or(MemberVis::Public)
     }
 
+    /// The class that wrote `class`'s `name`, and the name it has there.
+    fn origin_of(&self, class: &str, name: &str) -> Option<&(String, String)> {
+        let at = (class.to_string(), name.to_string());
+        self.parent_origins.get(&at)
+    }
+
     /// Whether both classes' `name` is one method, with the same signatures.
     fn same_entry(&self, class: &str, up: &str, name: &str) -> bool {
         let sigs = |c: &str| self.classes.get(c).and_then(|ci| ci.methods.get(name));
-        let from = |c: &str| self.parent_origins.get(&(c.to_string(), name.to_string()));
-        sigs(class)
-            .zip(sigs(up))
-            .is_some_and(|(a, b)| same_sigs(a, b))
-            && from(class) == from(up)
+        let from = |c: &str| self.origin_of(c, name);
+        sigs(class).zip(sigs(up)).is_some_and(|(a, _)| {
+            self.sigs_seen(up, class, name)
+                .is_some_and(|b| same_sigs(a, &b))
+        }) && from(class) == from(up)
+    }
+
+    /// The signatures of `anc`'s `name` as an instance of `class`, which extends it, has them.
+    fn sigs_seen(&self, anc: &str, class: &str, name: &str) -> Option<Vec<FnSig>> {
+        let mut sigs = self.method_sigs(anc, name)?;
+        let kept = self.kept_params(class, anc);
+        for sig in &mut sigs {
+            dropped_params::drop_in_sig(sig, &kept);
+        }
+        Some(sigs)
     }
 
     fn method_sigs(&self, class: &str, name: &str) -> Option<Vec<FnSig>> {

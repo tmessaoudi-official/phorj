@@ -36,6 +36,9 @@ impl Transpiler {
         if self.gates.uses_eq {
             self.emit_eq_helper(); // `runtime_php_eq.rs` (DEC-557)
         }
+        if self.gates.uses_shapes || self.gates.uses_debug_render {
+            equal_told::SHAPES.lines().for_each(|l| self.line(l));
+        }
         if self.gates.uses_dec_cmp {
             self.emit_dec_cmp_helper(); // `runtime_php_eq.rs` (DEC-631)
         }

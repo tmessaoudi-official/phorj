@@ -6,6 +6,8 @@
 //! this `T`. Such a call is recorded, and `order_witness` and `key_witness` refuse the program where
 //! the answer would be needed.
 
+pub(super) mod loose;
+
 use super::dump_witness::Dumped;
 use super::key_carry::{self, CarryId, KeyShape};
 use super::order_bound::{self, OrderShape};
@@ -35,12 +37,13 @@ pub struct HeirFacts {
     /// The classes and interfaces a method, a hook or a constructor is reached through, where the instance
     /// may be of such a class.
     pub through: HashMap<usize, BTreeSet<String>>,
+    pub loose: loose::Loose,
 }
 
 /// The refusal: PHP would have to be told in the constructor call what `param` is.
 pub(super) fn untold(param: &str, what: &str) -> String {
     format!(
-        "transpile error: a class that extends a generic one does not say what its `{param}` is, and \
+        "transpile error: a generic class is not told what its `{param}` is by a class that extends it, and \
          {what}: call the method on the generic class, or make it a generic method"
     )
 }
@@ -53,16 +56,33 @@ impl Checker {
     }
 
     /// The bounds of the type parameters `cls` takes over with its method `name`, but for those the
-    /// method declares itself.
+    /// method declares itself. One `cls` does not declare goes by its dropped name.
     pub(super) fn heir_bounds(&self, cls: &str, name: &str) -> Vec<(String, String)> {
         let Some(owner) = self.method_owner(cls, name).filter(|o| *o != cls) else {
             return Vec::new();
         };
-        self.bounds_of_owner(owner, cls, name)
+        self.bounds_of_owner(owner, cls, name, cls)
     }
 
-    /// The bounds `owner` gives its own type parameters, but for those the method `name` of `cls` declares.
-    fn bounds_of_owner(&self, owner: &str, cls: &str, name: &str) -> Vec<(String, String)> {
+    /// The bounds the class that wrote `cls`'s method `name` gives its type parameters, as they are written, under
+    /// the names `heir` has for them.
+    pub(super) fn taken_bounds(&self, cls: &str, name: &str, heir: &str) -> Vec<(String, String)> {
+        let owner = self.method_owner(cls, name).filter(|o| *o != heir);
+        let bounds = owner.map(|owner| self.bounds_of_owner(owner, cls, name, heir));
+        let bounds = bounds.into_iter().flatten();
+        bounds.map(|(p, b)| (p, written(&b).to_string())).collect()
+    }
+
+    /// The bounds `owner` gives its own type parameters as `heir` takes them over, but for those the method
+    /// `name` of `cls` declares.
+    fn bounds_of_owner(
+        &self,
+        owner: &str,
+        cls: &str,
+        name: &str,
+        heir: &str,
+    ) -> Vec<(String, String)> {
+        let kept = self.kept_params(heir, owner);
         let bounds = self.type_decl_bounds.get(owner).into_iter().flatten();
         let sigs = self.classes.get(cls).and_then(|c| c.methods.get(name));
         let own = |p: &String| {
@@ -71,12 +91,17 @@ impl Checker {
         };
         bounds
             .filter(|(p, _)| !own(p))
-            .map(|(p, b)| (p.clone(), format!("{HEIR}{b}")))
+            .map(|(p, b)| {
+                let p = match kept.contains(p) {
+                    true => p.clone(),
+                    false => dropped_params::dropped_name(p),
+                };
+                (p, format!("{HEIR}{b}"))
+            })
             .collect()
     }
 
-    /// Record `parent.name(…)`, which runs the method of `owner`. Its signature stands as `owner` wrote it,
-    /// so a type parameter of `owner` that no argument binds means the caller's one of that name.
+    /// Record `parent.name(…)`, which runs the method of `owner`.
     pub(super) fn record_parent_call(
         &mut self,
         owner: &str,
@@ -84,10 +109,24 @@ impl Checker {
         theta: &HashMap<String, Ty>,
         span: Span,
     ) {
-        if let Some(cls) = self.cur_class.clone() {
-            self.note_receiver(&cls, span);
+        let heir = self.cur_class.clone();
+        if let Some(cls) = &heir {
+            self.note_receiver(cls, span);
         }
-        let bounds = self.bounds_of_owner(owner, owner, name);
+        self.record_taken(heir.as_deref().unwrap_or(owner), owner, name, theta, span);
+    }
+
+    /// Record a use of the member `name` of `owner` in an instance of `heir`. A type parameter of `owner`
+    /// that `theta` does not bind is the one of that name in `heir`, or none the code around knows.
+    fn record_taken(
+        &mut self,
+        heir: &str,
+        owner: &str,
+        name: &str,
+        theta: &HashMap<String, Ty>,
+        span: Span,
+    ) {
+        let bounds = self.bounds_of_owner(owner, owner, name, heir);
         let mut bound: HashMap<String, Ty> = theta.clone();
         for (p, _) in &bounds {
             bound
@@ -101,9 +140,23 @@ impl Checker {
     /// constructor, that some ancestor of `cls` may have declared.
     pub(super) fn record_ancestors(&mut self, cls: &str, theta: &HashMap<String, Ty>, span: Span) {
         self.note_receiver(cls, span);
+        self.record_above(cls, cls, theta, span);
+    }
+
+    /// Record what an instance of `heir` runs at `span` of the ancestors of `cls`, a class above it or its own.
+    pub(super) fn record_above(
+        &mut self,
+        cls: &str,
+        heir: &str,
+        theta: &HashMap<String, Ty>,
+        span: Span,
+    ) {
         for up in self.parent_mro.get(cls).cloned().unwrap_or_default() {
             if up != cls && self.type_decl_bounds.contains_key(&up) {
-                self.record_parent_call(&up, "", theta, span);
+                if let Some(cls) = self.cur_class.clone() {
+                    self.note_receiver(&cls, span);
+                }
+                self.record_taken(heir, &up, "", theta, span);
             }
         }
     }
@@ -132,16 +185,15 @@ impl Checker {
             };
             if let Some(decl) = key_carry::carried_by(bound) {
                 let shape = Self::key_shape(ty);
-                let site = (span.start, (decl, p.clone()));
+                let p = dropped_params::declared_name(p);
+                let site = (span.start, (decl, p.to_string()));
                 let keys = &mut self.reified_operands.heirs.keys;
                 let known = keys.entry(site).or_insert(KeyShape::Unknown);
                 *known = key_carry::merge(known, shape);
-                if self.dumps() {
-                    let new = self.dumped(Some(ty));
-                    let dumps = &mut self.reified_operands.heirs.dumps;
-                    let known = dumps.entry((span.start, (decl, p.clone())));
-                    known.or_insert_with(|| new.clone()).merge(new);
-                }
+                let new = self.dumped(Some(ty));
+                let dumps = &mut self.reified_operands.heirs.dumps;
+                let known = dumps.entry((span.start, (decl, p.to_string())));
+                known.or_insert_with(|| new.clone()).merge(new);
             } else if self.means_ordered(bound) {
                 let shape = self.order_shape(ty);
                 // A class that says nothing of its parent's type parameters has none to name.
@@ -150,7 +202,8 @@ impl Checker {
                     continue;
                 }
                 let order = &mut self.reified_operands.heirs.order;
-                let known = order.entry((span.start, p.clone()));
+                let p = dropped_params::declared_name(p);
+                let known = order.entry((span.start, p.to_string()));
                 let known = known.or_insert(OrderShape::Unknown);
                 *known = order_bound::merge(known.clone(), shape);
             }

@@ -257,32 +257,23 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
                 if let Some(nat) = crate::native::lift_of(n) {
                     if nat.params.len() == args.len() {
                         super::unmapped_builtins::refuse_stream(n, nat, args)?;
-                        super::record_native_module(nat.module);
                         let mut lifted = lift_exprs(args)?;
                         // DEC-326: the RECEIVER form is the canonical style — a subject-first
                         // native lifts to `subject.name(rest…)` (UFCS erases it back to the module
                         // call pre-backend); a zero-arg native keeps the module form.
-                        let (object, rest) = if lifted.is_empty() {
+                        if lifted.is_empty() {
+                            super::record_native_module(nat.module);
                             let q = nat.module.rsplit('.').next().expect("dotted module");
-                            (Expr::Ident(q.to_string(), SP), Vec::new())
-                        } else {
-                            let recv = lifted.remove(0);
-                            (recv, lifted)
-                        };
-                        return Ok(Expr::Call {
-                            callee: Box::new(Expr::Member {
-                                object: Box::new(object),
-                                name: nat.name.to_string(),
-                                safe: false,
-                                sep: crate::ast::MemberSep::Dot,
-                                span: SP,
-                            }),
-                            args: rest,
-                            type_args: Vec::new(),
-                            span: SP,
-                        });
+                            let module = Expr::Ident(q.to_string(), SP);
+                            return Ok(super::arity_fns::member_call(module, nat.name, lifted));
+                        }
+                        let subject = lifted.remove(0);
+                        return Ok(super::project_names::core_call(
+                            nat.module, subject, nat.name, lifted,
+                        ));
                     }
                 }
+                super::project_names::refuse_enum_method(n)?;
             }
             Expr::Call {
                 callee: Box::new(lift_expr(callee)?),
@@ -306,7 +297,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
             nullsafe,
         } => Expr::Call {
             callee: Box::new(Expr::Member {
-                object: Box::new(lift_expr(recv)?),
+                object: Box::new(super::enums::lift_receiver(recv, name)?),
                 name: super::class_calls::spelled_method(name).to_string(),
                 safe: *nullsafe,
                 // PHP instance call `->`/`?->` (DEC-207).
@@ -339,7 +330,7 @@ fn lift_expr_raw(e: &php::PhpExpr) -> Result<Expr, String> {
                 return Ok(call);
             }
             let args = lift_exprs(args)?;
-            if let Some(call) = super::enums::call_of_lowered(class, name, args.clone()) {
+            if let Some(call) = super::enums::call_of_lowered(class, name, args.clone())? {
                 return Ok(call);
             }
             Expr::Call {

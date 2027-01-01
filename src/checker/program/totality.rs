@@ -366,7 +366,7 @@ impl Checker {
     /// fall-through path, so the rest of the block sees the `polarity = false` narrowing (S5.3-T3).
     /// empty for any other statement.
     pub(in crate::checker) fn guard_if_narrowings(
-        &self,
+        &mut self,
         s: &crate::ast::Stmt,
     ) -> Vec<(String, Ty)> {
         use crate::ast::Stmt;

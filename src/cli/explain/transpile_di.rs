@@ -141,6 +141,31 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              (§14 LADDER: no silent semantic downgrade). Run database programs with `phg run` /\n\
              `phg run`, or serve them with `phg serve`.\n"
         }
+        "E-TRANSPILE-EQUAL-UNCLEAR" => {
+            "E-TRANSPILE-EQUAL-UNCLEAR — PHP cannot answer a comparison of this program.\n\n\
+             PHP holds text, a `decimal` and `bytes` as strings. A value of type\n\
+             `string | decimal` is one string for either, so `==`, `!=` and a search by value\n\
+             (`List.contains`, `Map.containsValue`, …) would answer by its look: `\"1.50\"` and `1.50d` are\n\
+             different values and the same PHP string. The same holds where such a value is in a list, a\n\
+             field, or what a caller gives a type parameter, and where an instance holds a decimal as its\n\
+             parent's `T` and its class does not say so (`class Sub extends Cell`), where a method of a\n\
+             generic parent compares one, and for what is taken out of a value narrowed to a generic class\n\
+             (`a is Box`, then `a.v`) where a `Box` may hold one. Nor does PHP know what a method gets or\n\
+             gives that is reached through an interface or a class which dropped its parent's type\n\
+             parameter (`interface Some extends Put {}`): declare it there.\n\n\
+             Give each its own type (two fields, or an enum with a variant for each), or convert before you\n\
+             compare. The program runs with `phg run`; only `phg transpile` refuses it (§14 LADDER).\n"
+        }
+        "E-TRANSPILE-DUMP-UNCLEAR" => {
+            "E-TRANSPILE-DUMP-UNCLEAR — PHP cannot say what a value `Debug.dump` prints is.\n\n\
+             `if (a is Box) { Debug.dump(a.v) }`: the test says nothing of the type arguments of `Box`, so\n\
+             the type of `a.v` is not known there, and a `Box` of the program holds a `decimal`, `bytes`\n\
+             or a map, which PHP keeps as text or with other keys.\n\n\
+             The same holds for what a method gives that is reached through an interface or a class which\n\
+             dropped its parent's type parameter (`interface Some extends Get {}`): declare it there.\n\n\
+             Dump the whole instance, which says what it holds, or keep the value under its full type\n\
+             (`Box<decimal>`). The program runs with `phg run`; only `phg transpile` refuses it (§14 LADDER).\n"
+        }
         "E-TRANSPILE-MAIL" => {
             "E-TRANSPILE-MAIL — a program importing `Core.Mail` cannot be transpiled to PHP.\n\n\
              `Core.Mail` is native-only: PHP's stdlib `mail()` has no SMTP authentication,\n\

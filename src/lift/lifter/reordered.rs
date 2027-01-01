@@ -73,8 +73,7 @@ pub(super) fn reorderable(args: &[&php::PhpExpr]) -> bool {
 }
 
 fn string_call(recv: Expr, name: &str, args: Vec<Expr>) -> Expr {
-    record_native_module("Core.String");
-    super::arity_fns::member_call(recv, name, args)
+    super::project_names::core_call("Core.String", recv, name, args)
 }
 
 /// `PHP_INT_MAX` is phorj's `int` bound exactly (both are 64-bit).

@@ -216,12 +216,13 @@ impl Checker {
         }
         for p in &ps {
             self.merge_inherited_pass(p, parents, done, rebuild_ctor);
-            let Some(parent_info) = self.classes.get(p).cloned() else {
+            let Some(mut parent_info) = self.classes.get(p).cloned() else {
                 continue; // unknown parent — already reported E-EXTEND-UNKNOWN
             };
             let Some(child) = self.classes.get_mut(name) else {
                 return;
             };
+            parent_info.drop_params(&child.type_params);
             for (k, v) in &parent_info.fields {
                 if !child.fields.contains_key(k) {
                     child.fields.insert(k.clone(), v.clone());

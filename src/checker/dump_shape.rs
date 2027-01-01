@@ -10,7 +10,12 @@
 //! stands for each (KNOWN_ISSUES).
 
 use super::dump_reach::names_of;
-use super::dump_witness::{is_debug, Dumped};
+use super::dump_witness::{
+    is_debug,
+    silent::silent_types,
+    unclear::{erased, unclear},
+    Dumped,
+};
 use super::key_carry::{carried_by, CarryId};
 use super::*;
 use crate::ast::{Item, Type};
@@ -21,7 +26,11 @@ enum Text {
     Plain,
     Decimal,
     Bytes,
-    /// More than one of them: nothing tells which.
+    /// A decimal or one of the others: nothing tells which.
+    Mixed,
+    /// The same where values are compared: one that looks like a decimal is read as one (`texts`).
+    Either,
+    /// Text or bytes: nothing tells which.
     Any,
 }
 
@@ -54,18 +63,6 @@ pub struct DumpShape {
     /// The type parameter of this index: the owner's in the shape of a field, else one of the code
     /// around the call.
     param: Option<usize>,
-}
-
-/// The names of the interfaces of `program`: their type arguments are in no order a class repeats.
-pub fn interface_names(program: &Program) -> HashSet<&str> {
-    program
-        .items
-        .iter()
-        .filter_map(|it| match it {
-            Item::Interface(i) => Some(i.name.as_str()),
-            _ => None,
-        })
-        .collect()
 }
 
 impl DumpShape {
@@ -121,7 +118,9 @@ impl DumpShape {
     /// say nothing of themselves.
     pub(super) fn tells(&self) -> bool {
         self.boolean
-            || self.string.is_some_and(|t| t != Text::Any)
+            || self
+                .string
+                .is_some_and(|t| !matches!(t, Text::Any | Text::Mixed))
             || (self.key.is_some() && !self.list)
             || self.parts().any(DumpShape::tells)
     }
@@ -166,6 +165,24 @@ impl DumpShape {
         }
     }
 
+    /// What two values of this type are compared by: which PHP strings in it are decimals and which are
+    /// bytes. Plain text says nothing.
+    pub(super) fn texts(&self) -> DumpShape {
+        let all = |xs: &[DumpShape]| xs.iter().map(DumpShape::texts).collect();
+        DumpShape {
+            string: self.string.and_then(|t| match t {
+                Text::Plain | Text::Any => None,
+                Text::Mixed => Some(Text::Either),
+                Text::Decimal | Text::Bytes | Text::Either => Some(t),
+            }),
+            elem: self.elem.as_ref().map(|e| Box::new(e.texts())),
+            tuple: all(&self.tuple),
+            args: all(&self.args),
+            param: self.param,
+            ..DumpShape::default()
+        }
+    }
+
     /// The shape of a value that is one of `members`: classes, interfaces and primitives. Two that differ in
     /// what they say of one PHP value say nothing.
     fn any_of(members: impl Iterator<Item = DumpShape>) -> DumpShape {
@@ -174,7 +191,12 @@ impl DumpShape {
         for is in members {
             all.boolean |= is.boolean;
             all.string = match (all.string, is.string) {
-                (Some(a), Some(b)) if a != b => Some(Text::Any),
+                (Some(a), Some(b)) if a != b => Some(match (a, b) {
+                    (Text::Decimal | Text::Mixed, _) | (_, Text::Decimal | Text::Mixed) => {
+                        Text::Mixed
+                    }
+                    _ => Text::Any,
+                }),
                 (a, b) => a.or(b),
             };
             if !is.args.is_empty() && !args.contains(&is.args) {
@@ -189,8 +211,8 @@ impl DumpShape {
 
     /// The shape of a value the checker typed `ty`. A type parameter in it stands by its index in
     /// `params`, which gets the ones it does not have.
-    fn of_ty(ty: &Ty, interface: &dyn Fn(&str) -> bool, params: &mut Vec<String>) -> DumpShape {
-        let mut of = |t: &Ty| Self::of_ty(t, interface, params);
+    fn of_ty(ty: &Ty, silent: &dyn Fn(&str) -> bool, params: &mut Vec<String>) -> DumpShape {
+        let mut of = |t: &Ty| Self::of_ty(t, silent, params);
         match ty {
             Ty::Decimal => Self::a_string(Text::Decimal),
             Ty::Bytes => Self::a_string(Text::Bytes),
@@ -218,7 +240,7 @@ impl DumpShape {
             },
             Ty::Optional(t) => of(t),
             Ty::Union(ts) | Ty::Intersection(ts) => Self::any_of(ts.iter().map(of)),
-            Ty::Named(n, args) if !interface(n) => DumpShape {
+            Ty::Named(n, args) if !silent(n) => DumpShape {
                 args: args.iter().map(of).collect(),
                 ..DumpShape::default()
             },
@@ -226,9 +248,10 @@ impl DumpShape {
         }
     }
 
-    /// The shape of a field declared `ty`, its owner's type parameters kept as such.
-    pub fn of_type(ty: &Type, interfaces: &HashSet<&str>) -> DumpShape {
-        let of = |t: &Type| Self::of_type(t, interfaces);
+    /// The shape of a field declared `ty`, its owner's type parameters kept as such. `silent`: the types
+    /// whose arguments say nothing (`silent_types`).
+    pub fn of_type(ty: &Type, silent: &HashSet<String>) -> DumpShape {
+        let of = |t: &Type| Self::of_type(t, silent);
         match ty {
             Type::Erased(_, param) => param.map(Self::param).unwrap_or_default(),
             Type::Optional { inner, .. } => of(inner),
@@ -252,7 +275,7 @@ impl DumpShape {
                     };
                     Self::map(key, of(v))
                 }
-                (n, args) if !interfaces.contains(n) => DumpShape {
+                (n, args) if !silent.contains(n) => DumpShape {
                     args: args.iter().map(of).collect(),
                     ..DumpShape::default()
                 },
@@ -263,7 +286,7 @@ impl DumpShape {
     }
 
     /// The shape as JSON, for the call: `0` where the PHP value says it all, else an object of the parts
-    /// that are not. `s`: a string is a decimal (`d`) or bytes (`b`); `m`: a map with string (`s`), bool
+    /// that are not. `s`: a string is a decimal (`d`), bytes (`b`) or may be a decimal (`a`); `m`: a map with string (`s`), bool
     /// (`b`), int (`i`) or other keys, or a type parameter's; `e`: each element; `t`: a tuple's
     /// positions; `g`: type arguments; `p`: the type parameter of this index. `k`, in what stands for a
     /// type parameter: as a map's key it is a string or a bool.
@@ -305,7 +328,8 @@ impl DumpShape {
         let string = match self.string {
             Some(Text::Decimal) => Some(quoted('d')),
             Some(Text::Bytes) => Some(quoted('b')),
-            Some(Text::Plain | Text::Any) | None => None,
+            Some(Text::Either) => Some(quoted('a')),
+            Some(Text::Plain | Text::Mixed | Text::Any) | None => None,
         };
         let as_key = match self.as_key() {
             Key::Str if bound => Some(quoted('s')),
@@ -363,25 +387,22 @@ const PHP: Spelled = Spelled {
 
 impl Checker {
     pub(super) fn collect_dump_facts(&mut self, program: &Program) {
-        self.reified_operands.dumps.on = program
-            .items
-            .iter()
-            .any(|it| matches!(it, Item::Class(c) if is_debug(&c.name, c.span)));
-    }
-
-    /// Whether what a generic call binds is worth recording.
-    pub(super) fn dumps(&self) -> bool {
-        self.reified_operands.dumps.on
+        let dumps = &mut self.reified_operands.dumps;
+        let debug = |it: &Item| matches!(it, Item::Class(c) if is_debug(&c.name, c.span));
+        dumps.on = program.items.iter().any(debug);
+        dumps.silent = silent_types(program);
     }
 
     pub(super) fn dumped(&self, ty: Option<&Ty>) -> Dumped {
-        let interface = |n: &str| self.interfaces.contains_key(n);
+        let silent = |n: &str| self.reified_operands.dumps.silent.contains(n);
         let mut params = Vec::new();
-        let shape = ty.map(|ty| DumpShape::of_ty(ty, &interface, &mut params));
+        let shape = ty.map(|ty| DumpShape::of_ty(ty, &silent, &mut params));
         let unknown = matches!(ty, None | Some(Ty::Error | Ty::Never | Ty::Unknown));
         let mut is = Dumped::new(shape.unwrap_or_default(), params, unknown);
         if let Some(ty) = ty {
-            names_of(ty, &mut is.names);
+            names_of(ty, &mut is.names, &mut is.beside);
+            is.unclear = unclear(ty);
+            is.erased = erased(ty, &|n| self.enums.contains_key(n));
         }
         is
     }
@@ -393,9 +414,6 @@ impl Checker {
         theta: &HashMap<String, Ty>,
         span: Span,
     ) {
-        if !self.dumps() {
-            return;
-        }
         let binds: Vec<(CarryId, Dumped)> = bounds
             .iter()
             .filter_map(|(p, b)| Some(((carried_by(b)?, p.clone()), self.dumped(theta.get(p)))))

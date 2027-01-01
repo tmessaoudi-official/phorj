@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// The parameters and the return type of each method of an interface.
+type IfaceMethods = HashMap<String, (Vec<Ty>, Ty)>;
+
 impl Checker {
     /// True if `name`'s `extends` chain reaches `name` again (a cycle). Visited-guarded.
     pub(in crate::checker) fn iface_in_cycle(
@@ -38,33 +41,52 @@ impl Checker {
         &self,
         name: &str,
     ) -> Vec<(String, (Vec<Ty>, Ty))> {
-        let mut acc: HashMap<String, (Vec<Ty>, Ty)> = HashMap::new();
-        let mut seen = std::collections::BTreeSet::new();
-        self.iface_collect_methods(name, &mut acc, &mut seen);
-        let mut out: Vec<_> = acc.into_iter().collect();
+        let methods = self.iface_collect_methods(name, &mut HashMap::new());
+        let mut out: Vec<_> = methods.into_iter().collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
 
-    pub(in crate::checker) fn iface_collect_methods(
+    /// [`Self::iface_flat_methods`], unsorted. `done` holds what each interface was found to have; one
+    /// still being walked has nothing, which ends a cycle.
+    fn iface_collect_methods(
         &self,
         name: &str,
-        acc: &mut HashMap<String, (Vec<Ty>, Ty)>,
-        seen: &mut std::collections::BTreeSet<String>,
-    ) {
-        if !seen.insert(name.to_string()) {
-            return;
+        done: &mut HashMap<String, IfaceMethods>,
+    ) -> IfaceMethods {
+        if let Some(methods) = done.get(name) {
+            return methods.clone();
         }
+        done.insert(name.to_string(), HashMap::new());
         let Some(info) = self.interfaces.get(name) else {
-            return;
+            return HashMap::new();
         };
-        // Parents first, so a child interface's own signature overrides on a clash.
+        let known = |p: &str| info.type_params.iter().any(|own| own == p);
+        let mut acc = IfaceMethods::new();
         for parent in &info.extends {
-            self.iface_collect_methods(parent, acc, seen);
+            for (m, (mut params, mut ret)) in self.iface_collect_methods(parent, done) {
+                // A parent's type parameter this one does not declare is a type nobody knows. Where one
+                // way up says so and another does not, a call may come by either.
+                let old = acc.get(&m);
+                if old.is_some_and(|(ps, r)| {
+                    ps.iter()
+                        .chain([r])
+                        .any(|t| dropped_params::dropped_in(t).is_some())
+                }) {
+                    continue;
+                }
+                for ty in params.iter_mut().chain([&mut ret]) {
+                    *ty = dropped_params::drop_in(ty, &known);
+                }
+                acc.insert(m, (params, ret));
+            }
         }
+        // Its own signature wins over its parents'.
         for (m, sig) in &info.methods {
             acc.insert(m.clone(), (sig.params.clone(), sig.ret.clone()));
         }
+        done.insert(name.to_string(), acc.clone());
+        acc
     }
 
     /// A class method conforms to an interface signature when arities match and each parameter type
@@ -81,9 +103,17 @@ impl Checker {
     /// whether any does. Single-sourced deliberately: two copies of this predicate could drift, and the
     /// visibility rule would then enforce against a different overload than the one conformance blessed.
     pub(in crate::checker) fn one_sig_conforms(h: &FnSig, want: &(Vec<Ty>, Ty)) -> bool {
+        // A type parameter of its own takes what the interface knows nothing of.
+        let own = |p: &str| !h.type_params.iter().any(|own| own == p);
+        let same = |a: &Ty, b: &Ty| a == b || dropped_params::drop_in(a, &own) == *b;
         h.params.len() == want.0.len()
-            && h.params.iter().zip(&want.0).all(|(a, b)| a == b)
-            && h.ret == want.1
+            && h.params.iter().zip(&want.0).all(|(a, b)| same(a, b))
+            && (same(&h.ret, &want.1)
+                || want
+                    .0
+                    .iter()
+                    .all(|p| dropped_params::dropped_in(p).is_none())
+                    && dropped_params::gives(&h.ret, &want.1))
     }
 
     /// Nominal subtyping for assignability and `instanceof`: `a` is a subtype of `b` when they are

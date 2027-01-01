@@ -174,7 +174,7 @@ class C<K> extends P {
     );
     assert_eq!(cmd_run(&text).unwrap(), "true\n");
     let err = cmd_transpile(&text).unwrap_err();
-    assert!(err.contains("does not say what its `K` is"), "{err}");
+    assert!(err.contains("is not told what its `K` is"), "{err}");
     agrees(
         "int_heir",
         decl,

@@ -21,6 +21,7 @@
 //!
 //! [`handles`] is the single source for "this builtin's native depends on its arity" — row 4f2's
 //! first-class-callable lift consults it rather than keeping a second list.
+use super::project_names::core_call;
 use super::*;
 
 /// The PHP builtins whose phorj native is chosen by arity. Row 4f2 refuses their `f(...)` by name.
@@ -60,23 +61,21 @@ pub(super) fn lift_by_arity(
     }
     match (n.as_str(), args) {
         ("min" | "max", [xs]) => Some((|| {
-            record_native_module("Core.List");
             Ok(Expr::Force {
-                inner: Box::new(member_call(lift_expr(xs)?, n, Vec::new())),
+                inner: Box::new(core_call("Core.List", lift_expr(xs)?, n, Vec::new())),
                 span: SP,
             })
         })()),
         ("min" | "max", [first, rest @ ..]) if rest.len() >= 2 => Some((|| {
-            record_native_module("Core.Math");
             let mut acc = lift_expr(first)?;
             for a in rest {
-                acc = member_call(acc, n, vec![lift_expr(a)?]);
+                acc = core_call("Core.Math", acc, n, vec![lift_expr(a)?]);
             }
             Ok(acc)
         })()),
         ("mb_substr", [s, i]) => Some((|| {
-            record_native_module("Core.String");
-            Ok(member_call(
+            Ok(core_call(
+                "Core.String",
                 lift_expr(s)?,
                 "substring",
                 vec![lift_expr(i)?, Expr::Int(i64::MAX, SP)],

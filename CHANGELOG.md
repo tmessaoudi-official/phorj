@@ -295,6 +295,55 @@ cadence. Milestones and their status live in `docs/MILESTONES.md`.
   `// verify:` note names the values whose type the source does not show.
 - A PHP `foreach` or `catch` variable that repeats a parameter, is assigned in its block or is read after it gets a binder
   of its own; the draft failed with `E-SHADOW-LOCAL`.
+- `==`, `!=` and a search by value (`List.contains`, `Map.containsValue`, …) answer the same in the generated PHP where only
+  a caller or an instance knows that a value is a `decimal` or `bytes`: `same(1.50d, 1.5d)` in a generic `same<T>` was
+  `false` there, and so was `2 == 2.00d` behind an `int | decimal`. Where PHP cannot answer (a `string | decimal`, a
+  `string | bytes`, an instance whose class does not say what its parent's `T` is, or a comparison in a method of a generic
+  parent), `phg transpile` refuses the program:
+  `E-TRANSPILE-EQUAL-UNCLEAR`. A literal arm of a `match` on
+  such a union is `E-MATCH-ERASED-AMBIG`, as `is string` is (DEC-913). A value of `Box<string> | Box<decimal>` is asked which
+  box it is.
+- What is taken out of a value narrowed to a generic class or interface (`if (a is Box)`, then `a.v`) is no longer guessed
+  in the generated PHP: comparing it is refused there where a class that is a `Box` may hold a `decimal` or `bytes`, and
+  printing it with `Debug.dump` where PHP would print it otherwise (`E-TRANSPILE-DUMP-UNCLEAR`); the whole instance still
+  says what it holds. `a.v is string`, sorting such values and using one as a map's key are errors at the check, where PHP answered
+  otherwise than `phg run`.
+- A narrowing to a generic interface (`if (a is Getter)`, `Getter g =>`) and a field named in a pattern (`Box { v } =>`) kept
+  the `T` of the declaration, and a generic function with a `T` of its own took the value for one: `T y = a.get();` put a
+  `decimal` into an `int`, on every engine. Both have the type the value's static type says now, else an unknown one, which
+  such a use refuses. So `Box { v } => v + 1` over a `Box<int>` checks, which it did not.
+- Two values seen through an interface made with a `decimal` (`Getter<decimal>`) compare the texts of their class as text in
+  the generated PHP; `"1.0"` and `"1.00"` were equal there.
+- A call on an object no longer takes another type for the type parameter the object settled: inside `Cell<T>`, and on a
+  `Cell<T>` a generic function is given, `put(1.5d)` was accepted where `put` takes a `T`, so a `Cell<string>` could hold a
+  `decimal`. It is an error now, as `this.v = 1.5d` always was (DEC-914). So is `parent.put(1.5d)` in a class that has the
+  parent's `T`, and a method's own type parameter is no longer taken for one of the same name around the call, which let a
+  wrong type through and refused right ones.
+- A class that extends a generic one without declaring its type parameter (`class Plain extends Cell {}`) does not know what
+  the parent's `T` is, and what it inherits says so now: messages call it `parent's T`. It used to be the plain `T`, which a
+  generic function with a `T` of its own took for its own, so a `decimal` came out as an `int`, on every engine. A class
+  below it that declares a `T` again can no longer override a method that takes the parent's (`E-OVERRIDE-SIG`; declare the
+  `T` in the class between), nor declare its field again (`E-FIELD-OVERRIDE`) or answer an interface with it
+  (`E-IFACE-SIG`); the same goes for an interface that extends a generic one without its type parameter, and a method
+  that asks a bound of its type cannot answer such an interface. Nor can one picked with `use Other.m;` from a generic
+  class that asks a bound the parent does not (`E-OVERRIDE-SIG`; a call through the parent failed at run time). In the generated PHP an instance seen as its generic
+  parent is compared by its own types; a program whose comparisons or dumps may meet a `decimal`, `bytes` or a map that
+  went through such an interface or class is refused by `phg transpile`, which says where to declare the `T`. Not covered yet: a class that
+  declares a `T` of its own beside its parent's (HEIR-OWN-PARAMETER-UNTOLD).
+- The arm `2` of a `match` over an `int | decimal` is for an int alone on every engine: `phg run` took `2.00d` for it, the
+  tree-walker and the generated PHP did not. In the generated PHP a decimal arm compares all digits (past about 17 two
+  different decimals matched) and no longer takes `true`.
+- `phg lift` calls phorj's library by its module where something of the project would answer the short form, a function or
+  a method of that name: `str_contains` inside your own `contains` becomes `String.contains(h, n)`, which called itself
+  before, and `count($xs)` beside your own `length` counts again. A `use` of a class does not hide such a name, and the
+  entry file of a directory is read as what it becomes, `package Main`. It refuses four more names that would mean something
+  else in the draft: a call of PHP's own function that an enum's method would answer, an enum's method beside another
+  function of its name that could take its calls, a class such as `\Math` that no file of the project declares beside
+  phorj's own `Math`, and `use Exception as RuntimeException;`. It refuses as well a call of an enum's method from another
+  namespace where a function of the caller would answer, and a call of PHP's function in a file without a namespace where the
+  entry file has its own of that name. Which enum a call names is read as PHP reads it, by its `use` and namespace: a class
+  `Web\S` beside an enum `App\S` is a class. A variable declared anew is no longer taken for the map of that name.
+- `array_map` over a map alone imports `Core.Map`; the draft imported `Core.List` and failed `phg check`.
 - `phg lift` maps `strspn` only for an ASCII set written as a literal: for any other PHP counts bytes, Phorj characters.
 - `for` takes any element type: `for ((int) => int f in fs)` and `for ((string, int) p in pairs)` parse.
 - `phg format` no longer drops the value of a map loop inside a lambda.

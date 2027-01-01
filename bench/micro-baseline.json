@@ -5,7 +5,7 @@
     "build": "PHP 8.6.1 (cli) (built: Dec 19 2026 02:20:30) (ZTS)",
     "digest": ""
   },
-  "_sources": "be39438e5264b68ffced24e194de120072dc1d4e6a41ef2ba2ef90e89c65cad2",
+  "_sources": "f80c44a155a82df77146ace94a2b7157a4a5b3ae551ac0707b951684eeea1a97",
   "_excused": [],
   "_owed": {
     "floatloop": {
@@ -23,263 +23,263 @@
   },
   "features": {
     "closurecall": {
-      "worst": 2.159,
-      "best": 2.159,
+      "worst": 2.144,
+      "best": 2.144,
       "pair": "8d49ca0805f0932a007c0d568f0727d26979347b-0650bb49ac9eb5d6fea7855754f1129b4fe61f4b"
     },
     "coalesceor": {
-      "worst": 2.155,
-      "best": 2.155,
+      "worst": 2.135,
+      "best": 2.135,
       "pair": "bbee8d4294a9e5d5c1bf54bba6436f897acc88f2-0a80b418b84ce37e411bf683cfbe0b003c894615"
     },
     "constmap": {
-      "worst": 1.385,
-      "best": 1.385,
+      "worst": 1.264,
+      "best": 1.264,
       "pair": "be8f56c10965df9c5f7c8d171a03d95b47f31585-6c261f408e4d6fc193a769d158def0e52f72b871"
     },
     "constmapstr": {
-      "worst": 1.290,
-      "best": 1.290,
+      "worst": 1.304,
+      "best": 1.304,
       "pair": "6bee066289bf032bc664fdca3cc34ff96c7b5b1e-7355f7a1e88f1fea24eb38705aae1c32beda1637"
     },
     "dbwork": {
-      "worst": 1.322,
-      "best": 1.322,
+      "worst": 1.511,
+      "best": 1.511,
       "pair": "71069b725fc3b338ede503af0ca916c412e9a7a0-35c454caf57dfe48e82404e4ae21c3f11b9bee3a"
     },
     "deepjson": {
-      "worst": 1.990,
-      "best": 1.990,
+      "worst": 1.952,
+      "best": 1.952,
       "pair": "858a4e1441b56934e32435db6136697c02967723-dc57126c88cae249b82c99d0694250e2f202c180"
     },
     "enum": {
-      "worst": 1.839,
-      "best": 1.839,
+      "worst": 1.813,
+      "best": 1.813,
       "pair": "41980b9cb786d17b7a46f87bcc1363269cf5b2e6-ee36c693ade4c0dd4dc38d70435e3dec578d43ac"
     },
     "fibrec": {
-      "worst": 1.866,
-      "best": 1.866,
+      "worst": 1.865,
+      "best": 1.865,
       "pair": "aa0b9759037e46c2be5a52a32edaf5c949dcdb7d-f71cc4636f756f1243e38dc5fe73fdf20dbb17d6"
     },
     "floatarith": {
-      "worst": 4.303,
-      "best": 4.303,
+      "worst": 4.105,
+      "best": 4.105,
       "pair": "a1119138e1919412079f56bbe34c79459e82f833-b44ed453023ca1678c859dc168cbfdc49b10eaa5"
     },
     "floatloop": {
-      "worst": 1.011,
-      "best": 1.011,
+      "worst": 1.006,
+      "best": 1.006,
       "pair": "6f1ec290c658d87be71c7b3bc58246316a06a809-960d3a2a8e8ef577f4098f179d168dbc2e10af65"
     },
     "floatmul": {
-      "worst": 0.996,
-      "best": 0.996,
+      "worst": 1.022,
+      "best": 1.022,
       "pair": "90e2488a0077ec4b3e8d57d90594ffe89f336548-5d826cd7baa8bbe90632d89c2e901a617d3521f4"
     },
     "forin": {
-      "worst": 3.262,
-      "best": 3.262,
+      "worst": 3.226,
+      "best": 3.226,
       "pair": "f6b0b6bf934cc8164bf2460de4e56b55ab0b69b9-83bbdb7fdb158bba7f8676383e6a3b0e9c929f55"
     },
     "fsforeachline": {
-      "worst": 1.198,
-      "best": 1.198,
+      "worst": 1.249,
+      "best": 1.249,
       "pair": "a35c2a92d6369c8054afccff88f5f11456391532-295401b28afe89c1e11361b85fc2d837e6d891f4"
     },
     "fslines": {
-      "worst": 1.137,
-      "best": 1.137,
+      "worst": 1.133,
+      "best": 1.133,
       "pair": "42f4231e597c768f4e3cc43e0be0eb51b15b2bcf-3ddda099f9baeccf2f02e740eb1dab355603c640"
     },
     "hofpipe": {
-      "worst": 6.906,
-      "best": 6.906,
+      "worst": 6.758,
+      "best": 6.758,
       "pair": "344f290af2bee271611f1f5d9566aa928c2e1d9a-9bb0208247a05b113b59cd30b05ca20da24d6989"
     },
     "intadd": {
-      "worst": 1.354,
-      "best": 1.354,
+      "worst": 1.394,
+      "best": 1.394,
       "pair": "bee4973b93e777f112f21d671629e40b3e432b6a-834c3ff848634cfdf411ebbbe15ca511d45a55de"
     },
     "interp": {
-      "worst": 1.976,
-      "best": 1.976,
+      "worst": 1.918,
+      "best": 1.918,
       "pair": "92c2082e7be60e6ee1204940c4fc0cf40342f841-472dda4b76f71f12985605045175e3c72276239a"
     },
     "isemail": {
-      "worst": 2.816,
-      "best": 2.816,
+      "worst": 2.732,
+      "best": 2.732,
       "pair": "86a9d7bf59d300a8cf07f2ded92c5339cde99090-ccad6049251e0df2f2b59a50bab916a59089f1fd"
     },
     "isemail_repeat": {
-      "worst": 3.684,
-      "best": 3.684,
+      "worst": 3.634,
+      "best": 3.634,
       "pair": "61e713c72fccb4f4940ee3f60bccba1c62cad398-7e9f6062e0171d6a2b55aad5a677488ac93ff2a7"
     },
     "isurl": {
-      "worst": 4.046,
-      "best": 4.046,
+      "worst": 4.410,
+      "best": 4.410,
       "pair": "23cb22878ab45f8cebc7ba4a285fcd66ffd45ab6-52b1345e6340e48c588323330c656c95219ab0e7"
     },
     "isurl_repeat": {
-      "worst": 4.385,
-      "best": 4.385,
+      "worst": 4.490,
+      "best": 4.490,
       "pair": "5461c71efb8e6e97f032d433d102e7e5b01882aa-aaea2ec4f2724bb4b0d738a8f4fbecfec3590cd2"
     },
     "jsonopts": {
-      "worst": 1.309,
-      "best": 1.309,
+      "worst": 1.292,
+      "best": 1.292,
       "pair": "ab69c59a681133ac22c48fb53d197ec1bb007bbc-fd4a1f0931822bcd6a136fa4856b723c503eed0e"
     },
     "jsonround": {
-      "worst": 1.034,
-      "best": 1.034,
+      "worst": 1.036,
+      "best": 1.036,
       "pair": "c4f53086318ec46be74dc23eeab9056359f7e659-5cbb0d155facc79a1d8ec43722ca7b66020a1b92"
     },
     "listappend": {
-      "worst": 1.677,
-      "best": 1.677,
+      "worst": 1.821,
+      "best": 1.821,
       "pair": "67fee1b3aa219cc282ca791af6ddf1010d6a626c-6c79d3bdc6243c9c228d9c653afd8bfc2663a328"
     },
     "listcontains": {
-      "worst": 1.041,
-      "best": 1.089,
+      "worst": 1.040,
+      "best": 1.040,
       "pair": "44d3362b5028581fc929cf2855019863e69794f1-2e0f10895961fdc0035ea01b59886059c2bf102d"
     },
     "listfilter": {
-      "worst": 11.559,
-      "best": 11.559,
+      "worst": 11.327,
+      "best": 11.327,
       "pair": "5410b1bfe7226f090b6ebd843a3d08356d13d7be-3ec49e2b0b2c38df1849e43b2849ea48827e99e7"
     },
     "listindex": {
-      "worst": 1.744,
-      "best": 1.744,
+      "worst": 1.802,
+      "best": 1.802,
       "pair": "549074587f05471d74ab09c79ca3530aab508e8e-532cc8895ab8158823a8e0242f8d51588151a0f8"
     },
     "listmap": {
-      "worst": 9.390,
-      "best": 9.390,
+      "worst": 8.968,
+      "best": 8.968,
       "pair": "7571b101db22a51b902903e9bc2ca5a0f7d5a6f7-2e833e2a56ba05621e75ed69907b4a7c20d32edd"
     },
     "listparam": {
-      "worst": 2.368,
-      "best": 2.368,
+      "worst": 2.317,
+      "best": 2.317,
       "pair": "6fa37db888c50567b7ace0e6b5b47eb0c053e947-f8fb9a6328c3493e5bc67159cea96e70fe6fe00e"
     },
     "listreduce": {
-      "worst": 16.216,
-      "best": 16.216,
+      "worst": 15.300,
+      "best": 15.300,
       "pair": "0204776054f8e3af9e3bc7480bec81db7c56159e-2bf0d11dd951e981a421e59ff82bc71a52cf5797"
     },
     "mapfilter": {
-      "worst": 4.822,
-      "best": 4.822,
+      "worst": 4.741,
+      "best": 4.741,
       "pair": "c323c0fc866b4df4781908864e5bc7fccbbba54c-c1fa733f3f35c91d2143a79a2d63c6cfd3450bd1"
     },
     "mapget": {
-      "worst": 1.169,
-      "best": 1.169,
+      "worst": 1.136,
+      "best": 1.136,
       "pair": "a6fb83858cc3de14372f776d5855e7eda411fa00-c99fbe0a3a84f4bf018ce5394c5a74791b725eb5"
     },
     "maphas": {
-      "worst": 1.806,
-      "best": 1.806,
+      "worst": 1.796,
+      "best": 1.796,
       "pair": "d93344654e7f3658f755b9254c3505e96a6b928b-083e7c11ba33be8d18589897ddf47dc5ea93f754"
     },
     "mapinsert": {
-      "worst": 1.166,
-      "best": 1.166,
+      "worst": 1.189,
+      "best": 1.189,
       "pair": "b007a507dcb18681d37949d2f2584e6adda5e68c-680d39400f573d7f2d6bd7bd0b44e1bcd764ee37"
     },
     "mapkeys": {
-      "worst": 1.198,
-      "best": 1.198,
+      "worst": 1.178,
+      "best": 1.178,
       "pair": "7c399c0b003835c07f1702516d3a469e7fd01f24-56b44f0ebc3e9bf4e2aba1aae61ad4cbdaf2bcdc"
     },
     "mapkeys_repeat": {
-      "worst": 1.588,
-      "best": 1.588,
+      "worst": 1.575,
+      "best": 1.575,
       "pair": "ab3a8e55d5565a3fb8f209dce6b350edac10d6c2-b39155ca373d4ad853f20bf7f613d0c952b7e7ed"
     },
     "mapmap": {
-      "worst": 2.389,
-      "best": 2.389,
+      "worst": 2.429,
+      "best": 2.429,
       "pair": "dd00af7a3e6bd7eab857331064a4bfd3b830aa56-f4b7d7e1773cb1911bb9150f8128b52e4ec4568d"
     },
     "mapmerge": {
-      "worst": 1.312,
-      "best": 1.312,
+      "worst": 1.454,
+      "best": 1.454,
       "pair": "79128506ad4c81fffb1be1b11ad5783ae8909468-3e5d9ddc76eef245648499ea8c8839de26dd85d2"
     },
     "mapmerge_repeat": {
-      "worst": 2.164,
-      "best": 2.164,
+      "worst": 2.283,
+      "best": 2.283,
       "pair": "1f81773d079ad249631d97f9f0878828096cf624-d9a06f2db80d835991e7379c65c852eb290a405b"
     },
     "mapparam": {
-      "worst": 1.469,
-      "best": 1.469,
+      "worst": 1.463,
+      "best": 1.463,
       "pair": "237a15f9610cde2c1f7910d040ad418f0504c725-c296baab4ede686c66585f51e0c3a73c0fd5b3ea"
     },
     "mapunion": {
-      "worst": 1.129,
-      "best": 1.129,
+      "worst": 1.277,
+      "best": 1.277,
       "pair": "67f21c6b773eaf3cbe1609b503d94f9dd670bdc2-a30314e2983ae7751e875c91709b25d1f320db8a"
     },
     "mapunion_repeat": {
-      "worst": 3.468,
-      "best": 3.468,
+      "worst": 3.465,
+      "best": 3.465,
       "pair": "bc7459ed54b240910a469bd98801a02dc8be6fa5-e3216157a6b12e4d26e2a33a13c265e071290e38"
     },
     "mapvalues": {
-      "worst": 1.617,
-      "best": 1.617,
+      "worst": 1.603,
+      "best": 1.603,
       "pair": "f8e38af3d75e21f5a53aedec2882360838b2f10c-489cc06e419b158e0d9be476c496f2ddafdc2831"
     },
     "mapvalues_repeat": {
-      "worst": 1.574,
-      "best": 1.574,
+      "worst": 1.607,
+      "best": 1.607,
       "pair": "1789ae785cce061c6acace20f93b5a303a01e9c4-768f9980194c2747c6d7c89e17d4b7580e5f1a58"
     },
     "match": {
-      "worst": 9.461,
-      "best": 9.461,
+      "worst": 8.941,
+      "best": 8.941,
       "pair": "e720e644249a4499d27738ac7929b4e70ba1e3f4-69ce0113815380a79e3aa65412c6de1f82ab5539"
     },
     "mathabs": {
-      "worst": 1.851,
-      "best": 1.851,
+      "worst": 1.775,
+      "best": 1.775,
       "pair": "cf0670e21c3472c29101f1e0251d6cd56440d7ff-04f5a2ab17d4967ff7c57bb661a65ed4564f8913"
     },
     "mathmax": {
-      "worst": 1.700,
-      "best": 1.700,
+      "worst": 1.661,
+      "best": 1.661,
       "pair": "40217e49e4765d310e06dd000f2d6b6666e8a1e8-bd76def4c9acbdcccc40eb4d2d71c004fdc839b4"
     },
     "mathmin": {
-      "worst": 1.691,
-      "best": 1.691,
+      "worst": 1.652,
+      "best": 1.652,
       "pair": "f5e361adbaac53f1854b2cc85b2ccc5caa9c7b5b-54dd01397334e94805d0ef1b3e308c06453850d3"
     },
     "mathsign": {
-      "worst": 2.219,
-      "best": 2.219,
+      "worst": 2.132,
+      "best": 2.132,
       "pair": "3834a1f9426f5b4aa73cb4248bf87179053c2d83-4e18d784b8c9fc176ded43430ccf561d5ce3634c"
     },
     "maxby": {
-      "worst": 7.186,
-      "best": 7.186,
+      "worst": 7.141,
+      "best": 7.141,
       "pair": "55d8b5d5a40940b319b0194abde9ce97f16e5bcb-a2cca14e39fd8d73e40c965cc35e42761dca8dab"
     },
     "methodcall": {
-      "worst": 2.528,
-      "best": 2.528,
+      "worst": 2.552,
+      "best": 2.552,
       "pair": "8bbbb676af40618fe7f6bc2c49672448d588d701-e63642dcd12cdbb196594d2cb1afc76868d9759f"
     },
     "minby": {
-      "worst": 7.239,
-      "best": 7.239,
+      "worst": 7.280,
+      "best": 7.280,
       "pair": "ebcc60afecf5cef6fc54a793b4e208a1688036e6-c253538707a65388576c3cd2e7c458e1127551ba"
     },
     "namedtuplefield": {
@@ -288,125 +288,125 @@
       "pair": "3ac013666e418ee27a439d77088e225ff8132087-2a24d15ba563bafb3611675a64b1aed7ffb2cdc9"
     },
     "nestedlist": {
-      "worst": 1.067,
-      "best": 1.067,
+      "worst": 1.114,
+      "best": 1.114,
       "pair": "7390588046c87c13959d89b5170172adb233095e-a43e560034d55c14f6140e09179a0a6ca78091fe"
     },
     "objalloc": {
-      "worst": 9.549,
-      "best": 9.549,
+      "worst": 9.951,
+      "best": 9.951,
       "pair": "1c6ecd8273414df84a2ba49f1607993d36ce22c0-4847042921c155af189ab0637910587b5f0d74f3"
     },
     "queryall": {
-      "worst": 1.161,
-      "best": 1.161,
+      "worst": 1.157,
+      "best": 1.157,
       "pair": "b283a570e95eae19cc87268bca4cc7cc67f96ab1-fca6aff925c5c596ccc08d09ea48e78dc5880cb0"
     },
     "queryparse": {
-      "worst": 1.432,
-      "best": 1.432,
+      "worst": 1.402,
+      "best": 1.402,
       "pair": "80e3297ef7013a58639f8f03d5444fc3aecebfc0-a38303fd492fdd0e0d8c26a41ce0577bebea29c0"
     },
     "rngdraw": {
-      "worst": 1.719,
-      "best": 1.719,
+      "worst": 1.660,
+      "best": 1.660,
       "pair": "9ae64a4f505aa44b9f50c561d87ca6568683a70e-f0eef1d64902623d8315a8c3ee6a759dc31f7d6a"
     },
     "setcontains": {
-      "worst": 1.102,
-      "best": 1.102,
+      "worst": 1.147,
+      "best": 1.147,
       "pair": "60083a4efc44ed8ab1a66e2816eb4ba9ef2bc040-5f6543b7d2b6880bfc2ab342e5cf470306988421"
     },
     "setdifference": {
-      "worst": 2.259,
-      "best": 2.259,
+      "worst": 2.419,
+      "best": 2.419,
       "pair": "1d00d9a5cd0a148120fb03dcac47d6218dc94484-cd3635fbd0e09d94fed85a24d089104063574198"
     },
     "setdifference_repeat": {
-      "worst": 3.199,
-      "best": 3.199,
+      "worst": 2.687,
+      "best": 2.687,
       "pair": "2db3820953bc5c5c32d80eae013891d5c9778f09-ce0e7ea8a0d8a8e121114dad090eea8557ce1449"
     },
     "setintersection": {
-      "worst": 2.532,
-      "best": 2.532,
+      "worst": 2.327,
+      "best": 2.327,
       "pair": "88aebc97863601a041349236a224230e5dd34c2b-059e676f8ecba81fa4d437aba6a0afa3624d3394"
     },
     "setunion": {
-      "worst": 2.197,
-      "best": 2.197,
+      "worst": 2.271,
+      "best": 2.271,
       "pair": "7028a3b74e97d7f17b79a62b22116c477d623708-00bb2170c647d97781043dfe2310068cbffe61c8"
     },
     "setunion_repeat": {
-      "worst": 3.540,
-      "best": 3.540,
+      "worst": 3.375,
+      "best": 3.375,
       "pair": "e3b3f2c056fff5db3b3534c67a0d4b57c309415c-9db7597f585417aa8a32252a544f00db90386fc1"
     },
     "spaceshipsort": {
-      "worst": 2.414,
-      "best": 2.414,
+      "worst": 2.297,
+      "best": 2.297,
       "pair": "56b92e422a4b71f7c72701ad57d579200c26779e-449456c9c2b0ac20a694deffa28170e789a05ac8"
     },
     "strappend": {
-      "worst": 1.461,
-      "best": 1.461,
+      "worst": 1.334,
+      "best": 1.334,
       "pair": "a0d4c88b1a3a58f2368e757fb9bd59095eacab8b-6fa51beb862c8a34aa6b6709dcc3d50f2f808e17"
     },
     "strbuild": {
-      "worst": 1.244,
-      "best": 1.244,
+      "worst": 1.276,
+      "best": 1.276,
       "pair": "59192add42389e3f32d6c321f0c59d1a00ca8517-fb11b146082605db3f375ac4931625d88b77b7a4"
     },
     "stringconcat": {
-      "worst": 1.218,
-      "best": 1.218,
+      "worst": 1.256,
+      "best": 1.256,
       "pair": "5383ec615b5af73e97b8aec10896a950001945f9-a77adc7e3d542915186a1fbaa98d57ed06908340"
     },
     "stringcontains": {
-      "worst": 1.715,
-      "best": 1.715,
+      "worst": 1.776,
+      "best": 1.776,
       "pair": "f93b8ba3c7d43532ea21b3edb189e97a06186258-5dcb1f3a799cd24e84409034b4d271304e475157"
     },
     "stringcontains_repeat": {
-      "worst": 1.008,
-      "best": 1.008,
+      "worst": 1.029,
+      "best": 1.029,
       "pair": "bdd9ae426b99e13e94cd3e1f815b5f5893fa6bbc-ff2a86a0202bdb65faf74a9c286a6fbac4fd453d"
     },
     "sumby": {
-      "worst": 15.037,
-      "best": 15.037,
+      "worst": 16.288,
+      "best": 16.288,
       "pair": "6da064f5ca7dadf079b49528f1df0b4a5fcf4fcf-2c3cf3d9e570669c064036529bca199a8b39f873"
     },
     "throwexpr": {
-      "worst": 2.152,
-      "best": 2.152,
+      "worst": 2.074,
+      "best": 2.074,
       "pair": "a9b2a1d0cf642a8a6931495a67b98b80802860f6-676334fbcbfc0dd0957c9258c96766fe0fba8fda"
     },
     "trimascii": {
-      "worst": 1.439,
-      "best": 1.439,
+      "worst": 1.456,
+      "best": 1.456,
       "pair": "6c53cbc2fed4808056be2049baf461782d3c4363-5c00070ad1d6da5a21c9ae69a1ba35c464f00a2c"
     },
     "trimascii_repeat": {
-      "worst": 1.204,
-      "best": 1.204,
+      "worst": 1.210,
+      "best": 1.210,
       "pair": "d9d3daa1f966d500856ab1be63116822a1745a53-88a682a974b5f7d3c340f801ba4d1720edc856e9"
     },
     "trycatch": {
-      "worst": 36.022,
-      "best": 36.022,
+      "worst": 37.437,
+      "best": 37.437,
       "pair": "a220d8eba11c004e87f1fdcd219dc92418ccec73-ebc28c0cda63639ddad497dd3a5e1551f8c6f3fe"
     },
     "userhof": {
-      "worst": 13.989,
-      "best": 13.989,
+      "worst": 14.130,
+      "best": 14.130,
       "pair": "652b801a12f71e9f938ab4de56ac54b1f551b653-2f018ffabfe6df9e077e04f082e2226df2149f0a"
     },
     "webish": {
-      "worst": 1.780,
-      "best": 1.780,
+      "worst": 1.837,
+      "best": 1.837,
       "pair": "de49d89f04c0c3b72ee94657fad8cad1ed8a2c06-2a0bc0b84c739a94bb235e128d83323570f56c0d"
     }
   },
-  "_digest": "a8bed7988ce0c189566ff878c7ebc7bf1199a6d0448b9d78da01238bc40707f1"
+  "_digest": "d223b56c1855a5211afe3fac4fd8b820ac3187bf17a3765e96efa957b0dcddc2"
 }

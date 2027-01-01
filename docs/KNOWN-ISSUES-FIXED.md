@@ -198,7 +198,7 @@ order-sensitive on two maps, found a closure `eq_val` says equals nothing, and c
 `Map.containsValue` too. The transpiler now picks the comparison from the element kind, by the rule `==` uses
 (`src/transpile/runtime_php_search.rs`): a string or scalars on both sides keep PHP's strict `in_array`/`array_search`
 byte for byte; a kind holding a `decimal` compares with `==`; anything else with `__phorj_eq`. The residuals are
-`==`'s own: a value mixing `string` and `decimal` compares loosely, a `decimal` inside an erased generic body compares
+`==`'s own at that time (all fixed since): a value mixing `string` and `decimal` compares loosely, a `decimal` inside an erased generic body compares
 by scale (STRING-EQ-DECIMAL-ERASED, DEC-557: `has(ds, 2.00d)` in `function has<T>(List<T> xs, T v)` is `false` on
 PHP, `true` natively), and two decimals that differ past ~15 significant digits compare equal (DECIMAL-EQ-PRECISION).
 The original entry follows.
@@ -750,3 +750,16 @@ a `match` expression would be the same shape.
 wrapping on the lifted expression's SHAPE, not on the PHP argument's — an expression that already
 yields a string, or one containing a brace, is emitted as a bare argument rather than interpolated.
 Until then a ternary inside `echo` needs a hand edit in the draft.
+
+### STRING-EQ-DECIMAL-ERASED — FIXED 2027-01-01: a decimal compared inside an erased generic body was scale-sensitive on the PHP leg (DEC-557, found 2026-10-02)
+
+A `decimal` and `bytes` are PHP strings, so `function same<T>(T a, T b): bool { return a == b; }` gave `false` in PHP for
+`same(1.50d, 1.5d)` and `true` natively; so did a decimal behind a generic call (`wrap(1.50d) == wrap(1.5d)`) and two
+instances of one generic class seen through an interface. The transpiler now knows what the checker knows: the type of
+every comparison, what a caller gives a type parameter, and what an instance was made with are handed to the PHP helper
+(`src/checker/dump_witness/equal.rs`, `src/transpile/equal_told.rs`), as they are for `Debug.dump`. Two residuals named
+here had been fixed before (a decimal beside other fields no longer loosens them). Where no PHP can answer, a value of
+`string | decimal` or `string | bytes`, or an instance of a class that does not say what its parent's `T` is and was given
+a decimal, `phg transpile` refuses the program: `E-TRANSPILE-EQUAL-UNCLEAR` (DEC-913). `Html` and `Attribute` are text on
+every leg, so `Html | string` is answered. An instance of `Box<string> | Box<decimal>` says itself which it is, and what is
+taken out of a value narrowed to a generic class is refused where one may hold a decimal or bytes. Tests: `tests/equality_php/`.

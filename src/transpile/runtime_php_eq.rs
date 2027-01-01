@@ -21,11 +21,11 @@
 //!    a closure to nothing (`eq_val` says `false` even for `f == f`), scalars strictly, maps
 //!    order-independently, instances field by field with a cycle guard. It is told where the operands
 //!    hold a `decimal`, a PHP *string* whose equality is numeric (`1.50d == 1.5d`), and compares those
-//!    places with `__phorj_dec_cmp` (`eq_shape.rs`). Inside an erased generic BODY a bare `T` that is a
-//!    `decimal` is indistinguishable from a string, so it compares scale-sensitively on the PHP leg
-//!    (developer ruling DEC-557, 2026-10-02; KNOWN_ISSUES STRING-EQ-DECIMAL-ERASED).
+//!    places with `__phorj_dec_cmp` (`eq_shape.rs`). Inside an erased generic BODY the caller, or the
+//!    instance, says what a bare `T` is (`equal_told.rs`); what nothing can say is refused (DEC-913).
 
 use super::eq_shape::EqShape;
+use super::equal_told::ASK_INSTANCE;
 use super::*;
 
 /// The helper body, emitted through `self.line` at the runtime block's indentation. `$seen` makes the
@@ -61,17 +61,20 @@ const HELPER: &str = r#"function __phorj_eq($a, $b) {
 }"#;
 
 /// What [`HELPER`] becomes in a program that compares a decimal somewhere: `$k` says where they are
-/// (`eq_shape.rs`).
+/// (`eq_shape.rs`), and `$l` where they are in `$b`, which an instance may hold elsewhere than `$a`.
 const DECIMAL_EDITS: [(&str, &str); 4] = [
-    ("__phorj_eq($a, $b) {", "__phorj_eq($a, $b, $k = 0) {"),
+    ("__phorj_eq($a, $b) {\n", "__phorj_eq($a, $b, $k = 0, $l = null) {\n    $l ??= $k;\n"),
     (
         "        if (is_string($a) || is_string($b)) { return $a === $b; }\n",
-        "        if (is_string($a) || is_string($b)) {\n            if (($k === 1 || isset($k['s'])) && __phorj_is_dec($a) && __phorj_is_dec($b)) { return __phorj_dec_cmp($a, $b) === 0; }\n            return $a === $b;\n        }\n",
+        "        if (is_string($a) || is_string($b)) { return __phorj_eq_text($a, $b, $k, $l); }\n",
     ),
-    ("__phorj_eq($v, $b[$i])", "__phorj_eq($v, $b[$i], $k['t'][$i] ?? $k['e'] ?? 0)"),
+    (
+        "__phorj_eq($v, $b[$i])",
+        "__phorj_eq($v, $b[$i], $k['t'][$i] ?? $k['e'] ?? 0, $l['t'][$i] ?? $l['e'] ?? 0)",
+    ),
     (
         "return __phorj_eq(__phorj_own_fields($a), __phorj_own_fields($b));",
-        "$fields = __phorj_own_fields($a); return __phorj_eq($fields, __phorj_own_fields($b), __phorj_eq_places($fields, get_class($a), $k));",
+        "return __phorj_eq(__phorj_own_fields($a), __phorj_own_fields($b), __phorj_eq_places($a, get_class($a), $k), __phorj_eq_places($b, get_class($b), $l));",
     ),
 ];
 
@@ -82,12 +85,27 @@ const SET_EDIT: (&str, &str) = (
 );
 
 /// `__phorj_eq_places`: where the fields `$o` of a `$class` hold decimals, its type arguments taken
-/// from `$k`, the shape the object is compared with. An interface's arguments say only that some value
-/// of the class's own parameters is a decimal, so each of those is read as one if it looks like one.
-const PLACES: &str = r#"function __phorj_eq_places($o, $class, $k) {
+/// from `$k`, the shape the object is compared with, or from the instance itself (`equal_told.rs`): an
+/// interface says nothing of them.
+///
+/// `__phorj_eq_text`: two values, one of them a PHP string. At each place one is a decimal (`d`), bytes
+/// (`b`), may be a decimal (`1`, `a`) or is said to be neither (`0`): two said to differ are not equal. An int
+/// equals a decimal of its value (`Value::eq_val`).
+const PLACES: &str = r#"function __phorj_eq_text($a, $b, $k, $l) {
+    [$k, $l] = [is_array($k) ? ($k['s'] ?? 0) : ($k ?: 0), is_array($l) ? ($l['s'] ?? 0) : ($l ?: 0)];
+    if (is_int($a) || is_int($b)) {
+        [$n, $d, $at] = is_int($a) ? [$a, $b, $l] : [$b, $a, $k];
+        return ($at === 1 || $at === 'd' || $at === 'a') && __phorj_is_dec($d) && __phorj_dec_cmp((string)$n, $d) === 0;
+    }
+    $may = [1, 'a'];
+    if ($k !== $l && !in_array($k, $may, true) && !in_array($l, $may, true)) { return false; }
+    $dec = $k !== 0 && $k !== 'b' && $l !== 0 && $l !== 'b' && __phorj_is_dec($a) && __phorj_is_dec($b);
+    return $dec ? __phorj_dec_cmp($a, $b) === 0 : $a === $b;
+}
+function __phorj_eq_places($v, $class, $k) {
     $of = __phorj_eq_fields()[$class] ?? [];
     $t = [];
-    foreach ($of === [] ? [] : $o as $n => $v) {
+    foreach ($of === [] ? [] : __phorj_own_fields($v) as $n => $_) {
         $j = strrpos($n, chr(0));
         $s = $of[$j === false ? $n : substr($n, $j + 1)] ?? 0;
         if ($s !== 0) { $t[$n] = __phorj_eq_bind($s, $k); }
@@ -97,7 +115,7 @@ const PLACES: &str = r#"function __phorj_eq_places($o, $class, $k) {
 function __phorj_is_dec($v) { return is_string($v) && preg_match('/^-?\d+(\.\d+)?$/D', $v) === 1; }
 function __phorj_eq_bind($s, $k) {
     if (!is_array($s)) { return $s; }
-    if (isset($s['p'])) { return isset($k['i']) ? ['s' => 1, 'e' => 1] : ($k['g'][$s['p']] ?? 0); }
+    if (isset($s['p'])) { return $k['g'][$s['p']] ?? 0; }
     foreach ($s as $x => $v) { $s[$x] = __phorj_eq_bind($v, $k); }
     return $s;
 }"#;
@@ -110,7 +128,7 @@ const OWN_FIELDS: &str = r#"function __phorj_own_fields($o) {
     $own = [];
     foreach ((array)$o as $k => $v) {
         $k = (string)$k;
-        if (str_contains($k, '__phorj_ctorinited_') || str_contains($k, '__phorj_ord_') || str_contains($k, '__phorj_key_') || str_contains($k, '__phorj_dump_')) { continue; }
+        if (str_contains($k, '__phorj_ctorinited_') || str_contains($k, '__phorj_ord_') || str_contains($k, '__phorj_key_') || str_contains($k, '__phorj_dump_') || str_contains($k, '__phorj_same_')) { continue; }
         if (str_ends_with($k, '__phorj_from')) { $items = substr($k, 0, -12) . 'items'; $from = $v; continue; }
         $j = strrpos($k, chr(0));
         if ($j !== false && $o instanceof \Throwable) {
@@ -150,7 +168,17 @@ impl Transpiler {
         }
         if decimals {
             self.gates.uses_dec_cmp = true;
-            for l in PLACES.lines() {
+            let mut places = PLACES.to_string();
+            if !self.equal_held.is_empty() {
+                self.gates.uses_shapes = true;
+                let first = "    $t = [];\n";
+                places = places.replacen(first, &format!("{ASK_INSTANCE}{first}"), 1);
+                let held = self.kept_rows(&self.equal_held);
+                self.line(&format!(
+                    "function __phorj_eq_held() {{ static $h = [{held}]; return $h; }}"
+                ));
+            }
+            for l in places.lines() {
                 self.line(l);
             }
             let rows = self.eq_fields_php();
@@ -222,18 +250,21 @@ impl Transpiler {
         format!(", {}", self.eq_shape_php(places))
     }
 
-    /// The PHP text for `lhs == rhs` / `lhs != rhs` (`negate`), given the already-emitted operand code.
+    /// The PHP text for `e`, `lhs == rhs` or `lhs != rhs`, given the already-emitted operand code.
     pub(super) fn emit_eq(
         &mut self,
-        lhs: &Expr,
-        rhs: &Expr,
+        e: &Expr,
+        (lhs, rhs): (&Expr, &Expr),
         l: String,
         r: String,
-        negate: bool,
     ) -> String {
+        let (negate, proved) = match e {
+            Expr::Binary { op, span, .. } => (*op == BinaryOp::NotEq, self.equal_shape(*span)),
+            _ => (false, EqShape::default()),
+        };
         let (lk, rk) = (self.expr_kind(lhs), self.expr_kind(rhs));
         let scalar = |k: &OpKind| matches!(k, OpKind::Int | OpKind::Float | OpKind::Bool);
-        let places = EqShape::of_kind(&lk).or(EqShape::of_kind(&rk));
+        let places = EqShape::of_kind(&lk).or(EqShape::of_kind(&rk)).or(proved);
         let op = (lk == OpKind::Str || rk == OpKind::Str || (scalar(&lk) && scalar(&rk)))
             .then_some(if negate { "!==" } else { "===" });
         let (pl, pr) = (
@@ -271,6 +302,8 @@ mod tests {
         assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::checker::WITNESS_PREFIX)));
         assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::checker::KEY_PREFIX)));
         assert!(super::OWN_FIELDS.contains(&format!("'{}'", crate::checker::DUMP_PREFIX)));
+        let equal = crate::checker::equal::EQUAL_PREFIX;
+        assert!(super::OWN_FIELDS.contains(&format!("'{equal}'")));
         let from = crate::ast::ITEMS_FROM_FIELD;
         assert!(super::OWN_FIELDS.contains(&format!(
             "'{from}')) {{ $items = substr($k, 0, -{})",

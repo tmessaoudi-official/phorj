@@ -7,8 +7,9 @@
 //! a program without either is emitted as before.
 
 use super::carry_needs::Needs;
+use super::dropped_params::declared_name;
 use super::heir_bounds::{keep_in_fields, untold, HeirFacts};
-use super::heir_reach::{Body, Reach};
+use super::heir_reach::{Body, Reach, Use};
 use super::heir_told::{missing, Kin};
 use super::key_carry::{CarryId, KeyFacts};
 use super::rewrite_pipe::walk::Visit;
@@ -49,6 +50,9 @@ pub(super) struct Sites<'a, S> {
     pub(super) own: &'a KeyFacts,
     /// Type parameters of classes whose instances hold the answer for whoever asks them.
     pub(super) held: Vec<CarryId>,
+    /// An instance is asked as the class it was made of, so nobody waits for what a parent's constructor is
+    /// told; one whose class cannot say it was refused before.
+    pub(super) by_class: bool,
 }
 
 /// What the call at `at` binds the type parameters of a parent to.
@@ -107,7 +111,12 @@ impl<S: Carried> Sites<'_, S> {
             });
         });
         let (reached, telling) = (needs.reached(self.own), needs.telling(self.own));
-        self.refuse_untold(out, words, &needs, (&reached, &telling), &known, &reach)?;
+        let asked = match self.by_class {
+            true => needs.asked(self.own, self.held.len()),
+            false => reached.clone(),
+        };
+        let sets = (&reached, &telling, &asked);
+        self.refuse_untold(out, words, &needs, sets, &known, &reach)?;
         let needed = needs.solve(reached).ok_or(words.split)?;
         // Nothing is handed on for a type parameter no call says anything of; an instance asked for its own
         // says that much, against a static type that says more (a union).
@@ -121,7 +130,7 @@ impl<S: Carried> Sites<'_, S> {
         out: &Program,
         words: &Words,
         needs: &Needs,
-        (reached, telling): (&HashSet<CarryId>, &HashSet<CarryId>),
+        (reached, telling, asked): (&HashSet<CarryId>, &HashSet<CarryId>, &HashSet<CarryId>),
         known: &HashMap<(usize, CarryId), Vec<CarryId>>,
         reach: &Reach,
     ) -> Result<(), String> {
@@ -143,8 +152,13 @@ impl<S: Carried> Sites<'_, S> {
         };
         for (id, told) in told {
             let needing = reach.to(|name| {
-                reach.needs.iter().any(|(own, body, passed)| {
-                    own == id && body == name && passed.as_ref().is_none_or(|p| reached.contains(p))
+                reach.needs.iter().any(|(own, body, used)| {
+                    let used = match used {
+                        Use::Read => true,
+                        Use::Callee(p) => reached.contains(p),
+                        Use::Parent(p) => asked.contains(p),
+                    };
+                    used && own == id && body == name
                 })
             });
             let said = |at| {
@@ -294,16 +308,16 @@ impl<S: Carried> Reader<'_, '_, S> {
             match self.scope.find(p) {
                 Some(id) => {
                     self.needs.read.push(id.clone());
-                    let need = (id.clone(), self.name.to_string(), None);
+                    let need = (id.clone(), self.name.to_string(), Use::Read);
                     self.reach.needs.push(need);
                 }
-                None => self.needs.nowhere.push((p.clone(), None)),
+                None => self.needs.nowhere.push((declared_name(p).into(), None)),
             }
         }
     }
 
     /// Note that `callee` is bound to `shape`; the caller's own type parameters in it.
-    fn bind(&mut self, callee: &CarryId, shape: &S) -> Vec<CarryId> {
+    fn bind(&mut self, callee: &CarryId, shape: &S, used: fn(CarryId) -> Use) -> Vec<CarryId> {
         if shape.told() {
             self.needs.told.insert(callee.clone());
         }
@@ -314,7 +328,7 @@ impl<S: Carried> Reader<'_, '_, S> {
         for id in shape.params().iter().filter_map(|p| self.scope.find(p)) {
             let from = self.needs.from.entry(callee.clone());
             from.or_default().push(id.clone());
-            let need = (id.clone(), self.name.to_string(), Some(callee.clone()));
+            let need = (id.clone(), self.name.to_string(), used(callee.clone()));
             self.reach.needs.push(need);
             found.push(id.clone());
         }
@@ -324,22 +338,25 @@ impl<S: Carried> Reader<'_, '_, S> {
 
 impl<S: Carried> Visit for Reader<'_, '_, S> {
     fn expr(&mut self, e: &mut Expr) {
+        if let Expr::Binary { span, .. } = e {
+            return self.read(*span);
+        }
         let (Expr::Call { span, .. } | Expr::ParentCall { span, .. }) = e else {
             return;
         };
         self.read(*span);
         let sites = self.sites;
         for (callee, shape) in sites.calls.get(&span.start).into_iter().flatten() {
-            self.bind(callee, shape);
+            self.bind(callee, shape, Use::Callee);
             let params = shape.params().iter();
             let nowhere = params.filter(|p| self.scope.find(p).is_none());
-            let nowhere = nowhere.map(|p| (p.clone(), Some(callee.clone())));
+            let nowhere = nowhere.map(|p| (declared_name(p).into(), Some(callee.clone())));
             self.needs.nowhere.extend(nowhere);
         }
         // A method of a generic parent, called where this body's own parameters are what it is bound to.
         for (site, shape) in at_site(sites.heirs, span.start) {
             if !shape.params().is_empty() {
-                let found = self.bind(&site.1, shape);
+                let found = self.bind(&site.1, shape, Use::Parent);
                 self.known.insert(site.clone(), found);
             }
         }

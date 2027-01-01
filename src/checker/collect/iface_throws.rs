@@ -15,7 +15,11 @@ impl Checker {
 
     /// Every declaration of method `m` a value of interface `iface` answers to: its own first, then
     /// those of the interfaces it extends. Each names the interface that declares it.
-    fn iface_method_decls(&self, iface: &str, m: &str) -> Vec<(String, FnSig)> {
+    pub(in crate::checker) fn iface_method_decls(
+        &self,
+        iface: &str,
+        m: &str,
+    ) -> Vec<(String, FnSig)> {
         let mut out = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         self.iface_method_decls_in(iface, m, &mut seen, &mut out);
@@ -87,7 +91,8 @@ impl Checker {
             let crate::ast::Item::Interface(i) = item else {
                 continue;
             };
-            for (m, _) in self.iface_flat_methods(&i.name) {
+            for (m, (params, ret)) in self.iface_flat_methods(&i.name) {
+                self.note_loose(&i.name, &m, params.iter().chain([&ret]));
                 self.check_interface_redeclaration(i, &m);
             }
         }
@@ -127,6 +132,9 @@ impl Checker {
         };
         let own = i.methods.iter().find(|f| f.name == m);
         let span = own.map_or(i.span, |f| f.span);
+        if own.is_some() && self.redeclares_dropped(i, m, span) {
+            return;
+        }
         for (parent, want) in rest {
             if !self.matches_iface_decl(parent, sig, want) {
                 let (what, hint) = if own.is_some() {
@@ -161,6 +169,39 @@ impl Checker {
         }
     }
 
+    /// Refuses a method `m` that `i` declares again although an interface it extends has it with a type
+    /// parameter nobody can name: a call through that one passes any type, and no signature says so. It may
+    /// return a type parameter there, which says no more.
+    fn redeclares_dropped(&mut self, i: &crate::ast::InterfaceDecl, m: &str, span: Span) -> bool {
+        for parent in &i.extends {
+            let methods = self.iface_flat_methods(parent);
+            let Some((_, (params, ret))) = methods.into_iter().find(|(name, _)| name == m) else {
+                continue;
+            };
+            let taken = params.iter().find_map(dropped_params::dropped_in);
+            let own = self.interfaces.get(&i.name).and_then(|i| i.methods.get(m));
+            let given = own.is_some_and(|own| dropped_params::gives(&own.ret, &ret));
+            let given = dropped_params::dropped_in(&ret).filter(|_| !given);
+            if let Some(p) = taken.or(given) {
+                let at = self.dropping_iface(parent, m);
+                let at = at.unwrap_or_else(|| parent.clone());
+                self.err_coded(
+                    span,
+                    format!(
+                        "interface `{}` redeclares `{m}`, which `{parent}` has with `parent's {p}`",
+                        i.name
+                    ),
+                    "E-IFACE-SIG",
+                    Some(format!(
+                        "nothing here can name that `{p}`: declare it in `{at}` and in each interface from there to this one, or give `{m}` another name"
+                    )),
+                );
+                return true;
+            }
+        }
+        false
+    }
+
     /// Refuses a conforming implementation of `iface`'s `mname` whose `throws` is wider than the
     /// interface's, after substituting the class's interface arguments (`theta`).
     pub(in crate::checker) fn check_iface_throws(
@@ -171,10 +212,11 @@ impl Checker {
         theta: &HashMap<String, Ty>,
         span: Span,
     ) {
-        for (decl, want) in self.iface_method_decls(iface, mname) {
+        for (decl, mut want) in self.iface_method_decls(iface, mname) {
             if decl != iface && self.throws_a_type_param(&decl, &want) {
                 continue;
             }
+            dropped_params::drop_in_sig(&mut want, &self.kept_params(iface, &decl));
             if !self.check_iface_decl_throws(&decl, want, mname, have, theta, span) {
                 return; // one diagnostic per method
             }

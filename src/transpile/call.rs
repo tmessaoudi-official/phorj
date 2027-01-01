@@ -1,6 +1,7 @@
 //! PHP transpiler — call (M-Decomp W4). See mod.rs for the struct + core + entry points.
 
 use super::*;
+use crate::token::Span;
 
 /// The Invariant-14 tier-2 refusal code for `Http.serve` (DEC-331 D5/D7), as a NAMED CONST rather
 /// than inline in the message.
@@ -14,7 +15,21 @@ use super::*;
 const E_TRANSPILE_SERVE: &str = "E-TRANSPILE-SERVE";
 
 impl Transpiler {
-    pub(super) fn emit_call(&mut self, callee: &Expr, args: &[Expr]) -> Result<String, String> {
+    pub(super) fn emit_call_of(&mut self, e: &Expr) -> Result<String, String> {
+        match e {
+            Expr::Call {
+                callee, args, span, ..
+            } => self.emit_call(callee, args, *span),
+            _ => self.emit_expr(e),
+        }
+    }
+
+    pub(super) fn emit_call(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        at: Span,
+    ) -> Result<String, String> {
         // INVARIANT 14, TIER 2 (DEC-331 D5/D7) — `Http.serve` has no faithful idiomatic PHP mapping:
         // PHP is *served by* a web server rather than being one, so any emission would be a silent
         // semantic downgrade, which the ladder forbids outright. Refuse loudly instead, exactly as
@@ -80,6 +95,9 @@ impl Transpiler {
             if name == crate::checker::DUMP_HELPER {
                 return self.emit_dump_shape(args);
             }
+            if name == crate::checker::equal::EQUAL_HELPER {
+                return self.emit_told_eq(args);
+            }
             if name == crate::checker::ORDERED_HELPER {
                 return self.emit_ordered_call(args);
             }
@@ -139,7 +157,7 @@ impl Transpiler {
             )); // free function
         }
         if let Expr::Member { .. } = callee {
-            return self.emit_member_call(callee, args);
+            return self.emit_member_call(callee, args, at);
         }
         // A lambda literal OR any general expression that evaluates to a function value — `adder()(x)`
         // (call a returned closure), `fns[i](x)`, `(c ? f : g)(x)`. PHP invokes a callable value with
@@ -177,6 +195,7 @@ impl Transpiler {
         &mut self,
         callee: &Expr,
         args: &[Expr],
+        at: Span,
     ) -> Result<String, String> {
         if let Expr::Member {
             object, name, safe, ..
@@ -214,7 +233,7 @@ impl Transpiler {
                         let ordered: Vec<bool> = args.iter().map(native_order::ordered).collect();
                         let probe: Vec<String> =
                             (0..argv.len()).map(native_order::probe_arg).collect();
-                        let shape = self.native_php(nat, args, &probe);
+                        let shape = self.native_php(nat, (args, at), &probe);
                         let (binds, argv) = if native_order::needs_binding(
                             &native_order::arg_uses(&shape),
                             &ordered,
@@ -223,7 +242,7 @@ impl Transpiler {
                         } else {
                             (Vec::new(), argv)
                         };
-                        let php = self.native_php(nat, args, &argv);
+                        let php = self.native_php(nat, (args, at), &argv);
                         // DEC-256 per-function ladder: a native-only String function (Unicode
                         // case/graphemes — PHP needs forbidden ini extensions) hard-errors when
                         // actually CALLED; the module import alone stays transpilable.

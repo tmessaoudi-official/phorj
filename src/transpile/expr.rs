@@ -211,7 +211,7 @@ impl Transpiler {
                     return Ok(code);
                 }
                 if matches!(op, BinaryOp::Eq | BinaryOp::NotEq) {
-                    return Ok(self.emit_eq(lhs, rhs, l, r, matches!(op, BinaryOp::NotEq)));
+                    return Ok(self.emit_eq(e, (lhs, rhs), l, r));
                 }
                 if matches!(op, BinaryOp::Coalesce) {
                     // `??` binds loosely in PHP; parenthesize to preserve grouping.
@@ -309,12 +309,12 @@ impl Transpiler {
             }
             Expr::Str(parts, _) => self.emit_string(parts),
             Expr::Bytes(b, _) => Ok(format!("\"{}\"", php_escape_bytes(b))),
-            Expr::Call { callee, args, .. } if effect_only => self.emit_call(callee, args),
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { .. } if effect_only => self.emit_call_of(e),
+            Expr::Call { .. } => {
                 if let Some(php) = self.safe_void_call(e)? {
                     return Ok(php);
                 }
-                let php = self.emit_call(callee, args)?;
+                let php = self.emit_call_of(e)?;
                 Ok(self.call_value(e, php))
             }
             // `parent.m(args)` / `parent(A).m(args)` — super/parent dispatch (M-RT super/parent).

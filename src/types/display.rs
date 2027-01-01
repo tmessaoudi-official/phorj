@@ -1,6 +1,6 @@
 //! How a checker type reads in a diagnostic, an editor hover and `phg explain`.
 
-use super::Ty;
+use super::{Ty, DROPPED_MARK, OWN_MARK};
 use std::fmt;
 
 impl fmt::Display for Ty {
@@ -54,7 +54,10 @@ impl fmt::Display for Ty {
             }
             Ty::Optional(e) => write!(f, "{e}?"),
             Ty::Null => write!(f, "null"),
-            Ty::Param(n) => write!(f, "{n}"),
+            Ty::Param(n) => match n.strip_suffix(DROPPED_MARK) {
+                Some(n) => write!(f, "parent's {n}"),
+                None => write!(f, "{}", n.trim_end_matches(OWN_MARK)),
+            },
             Ty::Union(members) => {
                 let m = members
                     .iter()

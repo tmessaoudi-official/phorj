@@ -8,7 +8,7 @@ use super::*;
 
 impl Checker {
     pub(in crate::checker) fn narrow_from_condition(
-        &self,
+        &mut self,
         cond: &crate::ast::Expr,
         polarity: bool,
     ) -> Vec<(String, Ty)> {

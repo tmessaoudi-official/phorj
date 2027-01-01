@@ -2,9 +2,12 @@
 //! once for every call form. The call then names it (`ast::keyed_name`), so no backend chooses again.
 //! Visibility, `throws` and the result are those of the chosen one (DEC-820).
 
+use super::overloads::{own_name, settled};
 use super::*;
 use crate::ast::{iface_key, keyed_name, private_name, source_name, split_key};
+use crate::checker::dropped_params::{as_declared, drop_in_sig, dropped_in, named_in};
 use crate::checker::MemberVis;
+use std::borrow::Cow;
 
 /// One callable signature of a method, seen from the receiver (its class type parameters replaced).
 #[derive(Clone)]
@@ -24,6 +27,8 @@ pub(in crate::checker) struct MethodSig {
     decl: Option<DeclAt>,
     is_static: bool,
     generic: bool,
+    /// The type parameters of the code around the call, which the receiver's type arguments brought in.
+    pub(in crate::checker) settled: Vec<String>,
 }
 
 /// What [`Checker::pick_member`] found.
@@ -49,18 +54,29 @@ impl Checker {
         name: &str,
         theta: &HashMap<String, Ty>,
     ) -> Option<Vec<MethodSig>> {
-        let view = |s: &FnSig, vis| MethodSig {
-            params: s.params.iter().map(|p| apply_subst(p, theta)).collect(),
-            ret: apply_subst(&s.ret, theta),
-            throws: s.throws.iter().map(|t| apply_subst(t, theta)).collect(),
-            defaults: s.defaults.clone(),
-            param_names: s.param_names.clone(),
-            vis,
-            on: ty.to_string(),
-            declared: s.params.clone(),
-            decl: s.decl.clone(),
-            is_static: s.is_static,
-            generic: !s.type_params.is_empty(),
+        let settled = settled(theta);
+        let view = |s: &FnSig, vis| {
+            // The method's own `U` beside a `U` of the code around: two type parameters.
+            let own = s.type_params.iter().filter(|p| settled.contains(p));
+            let mut theta = Cow::Borrowed(theta);
+            for p in own {
+                let is = Ty::Param(own_name(p, &settled).into_owned());
+                theta.to_mut().insert(p.clone(), is);
+            }
+            MethodSig {
+                params: s.params.iter().map(|p| apply_subst(p, &theta)).collect(),
+                ret: apply_subst(&s.ret, &theta),
+                throws: s.throws.iter().map(|t| apply_subst(t, &theta)).collect(),
+                defaults: s.defaults.clone(),
+                param_names: s.param_names.clone(),
+                vis,
+                on: ty.to_string(),
+                declared: s.params.clone(),
+                decl: s.decl.clone(),
+                is_static: s.is_static,
+                generic: !s.type_params.is_empty(),
+                settled: settled.clone(),
+            }
         };
         if let Some(info) = self.classes.get(ty) {
             let owner = info.method_vis.get(name);
@@ -83,28 +99,28 @@ impl Checker {
             return None;
         }
         // DEC-774 (a): a call through an interface answers for the interface's own `throws`.
-        let decl = self.iface_method_sig(ty, name);
+        let decl = self.iface_method_decls(ty, name).into_iter().next();
         let (_, (params, ret)) = self
             .iface_flat_methods(ty)
             .into_iter()
             .find(|(m, _)| m == name)?;
-        let mut sig = view(
-            &FnSig {
-                defaults: vec![None; params.len()],
-                params,
-                ret,
-                type_params: Vec::new(),
-                type_param_bounds: Vec::new(),
-                throws: decl.map(|s| s.throws).unwrap_or_default(),
-                is_static: false,
-                variadic: false,
-                param_names: Vec::new(),
-                deprecated: None,
-                private_window: None,
-                decl: None,
-            },
-            None,
-        );
+        let (owner, throws) = decl.map(|(i, s)| (i, s.throws)).unwrap_or_default();
+        let mut sig = FnSig {
+            defaults: vec![None; params.len()],
+            params,
+            ret,
+            type_params: Vec::new(),
+            type_param_bounds: Vec::new(),
+            throws,
+            is_static: false,
+            variadic: false,
+            param_names: Vec::new(),
+            deprecated: None,
+            private_window: None,
+            decl: None,
+        };
+        drop_in_sig(&mut sig, &self.kept_params(ty, &owner));
+        let mut sig = view(&sig, None);
         sig.on = ty.to_string();
         Some(vec![sig])
     }
@@ -113,7 +129,20 @@ impl Checker {
     /// fits does.
     pub(in crate::checker) fn pick_member(&self, sets: &[&[Ty]], args: &[Ty]) -> Pick {
         let into = |from: &[Ty], to: &[Ty]| {
-            from.len() == to.len() && from.iter().zip(to).all(|(a, p)| self.ty_assignable(a, p))
+            let all = |fits: &mut dyn FnMut(&Ty, &Ty) -> bool| {
+                from.iter().zip(to).all(|(a, p)| fits(p, a))
+            };
+            if from.len() != to.len() {
+                return false;
+            }
+            if to.iter().all(|p| dropped_in(p).is_none()) {
+                return all(&mut |p, a| self.ty_assignable(a, p));
+            }
+            // A call binds a parent's type parameter that nothing names here (DEC-882), and no other.
+            let named = to.iter().flat_map(named_in);
+            let mut theta = named.map(|p| (p.clone(), Ty::Param(p))).collect();
+            all(&mut |p, a| self.unify(p, a, &mut theta))
+                && all(&mut |p, a| self.fits_final(p, a, &theta))
         };
         let fits: Vec<usize> = (0..sets.len()).filter(|&i| into(args, sets[i])).collect();
         let Some(&first) = fits.first() else {
@@ -333,7 +362,10 @@ impl Checker {
                 on_vis.is_some_and(|(v, _)| *v == MemberVis::Private) && !self.mixes(&on, &name);
             for class in self.family(&on) {
                 let theta = self.iface_view(&class, &on);
+                // A subclass may have dropped a type parameter the signature still names, or the reverse.
+                let declared = |ts: &[Ty]| -> Vec<Ty> { ts.iter().map(as_declared).collect() };
                 let args: Vec<Ty> = params.iter().map(|p| apply_subst(p, &theta)).collect();
+                let args = declared(&args);
                 let info = &self.classes[&class];
                 // In a trait copy the trait's private method has the class's own internal name, and
                 // a class holds one for itself and one for each ancestor that uses the trait.
@@ -356,7 +388,8 @@ impl Checker {
                 };
                 for held in names {
                     let set = &self.classes[&class].methods[&held];
-                    let sets: Vec<&[Ty]> = set.iter().map(|s| s.params.as_slice()).collect();
+                    let sets: Vec<Vec<Ty>> = set.iter().map(|s| declared(&s.params)).collect();
+                    let sets: Vec<&[Ty]> = sets.iter().map(Vec::as_slice).collect();
                     match self.pick_member(&sets, &args) {
                         Pick::One(i) => {
                             if let Some(decl) = set[i].decl.clone() {
@@ -410,7 +443,7 @@ impl Checker {
 /// The key of a signature: its parameter types. One that names a type parameter also names the type
 /// that declares it, since two types may each have a `T`.
 fn sig_key(on: &str, params: &[Ty], decl: Option<&DeclAt>) -> String {
-    let types: Vec<String> = params.iter().map(ToString::to_string).collect();
+    let types: Vec<String> = params.iter().map(|t| t.to_string()).collect();
     let types = types.join(", ");
     if params.iter().any(ty_has_param) {
         let holder = decl.map_or(on, |(owner, _)| owner.as_str());

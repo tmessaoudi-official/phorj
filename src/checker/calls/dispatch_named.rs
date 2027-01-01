@@ -1,5 +1,6 @@
 //! Method-call dispatch — the `Ty::Named` receiver arm of `check_method_call`.
 
+use super::overloads::CalleeParams;
 use super::*;
 
 impl Checker {
@@ -107,8 +108,11 @@ impl Checker {
                 let ret = self.check_method_sigs(
                     name,
                     &applied,
-                    &method_tps,
-                    &method_bounds,
+                    CalleeParams {
+                        names: &method_tps,
+                        bounds: &method_bounds,
+                        ..CalleeParams::default()
+                    },
                     fill_callee,
                     args,
                     tf,

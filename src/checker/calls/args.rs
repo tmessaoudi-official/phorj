@@ -1,6 +1,7 @@
 //! Call checking — native calls, argument checking, default-parameter fill.
 
 use super::named_order::native_default_expr;
+use super::overloads::CalleeParams;
 use super::*;
 
 /// DEC-297: does this argument list contain any named argument (`name: value`)?
@@ -199,7 +200,11 @@ impl Checker {
             // Natives carry no ordered type-parameter list and take no turbofish (rejected upstream),
             // so type-params + turbofish are empty here — pure argument-driven inference (M-RT S7b).
             let bounds = Self::native_bounds(n);
-            self.check_generic_call(&label, &[], &n.params, &n.ret, &bounds, &[], args, span)
+            let of = CalleeParams {
+                bounds: &bounds,
+                ..CalleeParams::default()
+            };
+            self.check_generic_call(&label, of, &n.params, &n.ret, &[], args, span)
         } else {
             // M4: a native may declare defaults for trailing params (e.g. `parseFloat(string, bool
             // permissive = false)`). Build the parallel `Option<Expr>` list from `native_defaults` —

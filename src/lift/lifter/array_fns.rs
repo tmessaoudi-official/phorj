@@ -7,22 +7,8 @@
 
 use super::*;
 
-/// `recv.name(arg)`, recording `Core.List` for the import pass. Called only after every operand has
-/// lifted, so a failed lift never leaves an import behind.
 fn list_receiver_call(recv: Expr, name: &str, arg: Expr) -> Expr {
-    record_native_module("Core.List");
-    Expr::Call {
-        callee: Box::new(Expr::Member {
-            object: Box::new(recv),
-            name: name.to_string(),
-            safe: false,
-            sep: crate::ast::MemberSep::Dot,
-            span: SP,
-        }),
-        args: vec![arg],
-        type_args: Vec::new(),
-        span: SP,
-    }
+    super::project_names::core_call("Core.List", recv, name, vec![arg])
 }
 
 /// `array_map($f, $xs)` → `xs.map(f)`. Exactly one array: PHP zips any further arrays, which

@@ -1025,6 +1025,271 @@ fn a_file_is_lifted_knowing_its_siblings() {
     assert!(user.contains("discard p.save();"), "{user}");
 }
 
+/// `str_contains($h, …)` is `h.contains(…)` in a draft, which would call the function `contains` of a sibling file.
+#[test]
+fn a_function_of_a_sibling_does_not_answer_a_call_of_phorjs_own() {
+    let t = Tmp::new("sibling_function");
+    t.write(
+        "composer.json",
+        r#"{ "name": "acme/blog", "autoload": { "psr-4": { "Acme\\Blog\\": "src/" } } }"#,
+    );
+    let file = |ns: &str, body: &str| format!("<?php\nnamespace Acme\\Blog\\{ns};\n{body}\n");
+    t.write(
+        "src/A/functions.php",
+        &file(
+            "A",
+            "function contains(string $h, string $n): bool { return false; }",
+        ),
+    );
+    let user = "final class Finder { public function has(string $h): bool { return str_contains($h, 'b'); } }";
+    t.write("src/A/Finder.php", &file("A", user));
+    t.write("src/B/Finder.php", &file("B", user));
+    let out = t.path("out");
+    lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+    let beside = read(&out.join("src/Acme/Blog/A/Finder.phg"));
+    assert!(beside.contains("String.contains(h, \"b\")"), "{beside}");
+    let elsewhere = read(&out.join("src/Acme/Blog/B/Finder.phg"));
+    assert!(elsewhere.contains("h.contains(\"b\")"), "{elsewhere}");
+}
+
+/// The file with the program's own statements becomes `package Main`, where the files without a namespace are.
+#[test]
+fn the_entry_file_does_not_find_a_function_of_a_file_without_a_namespace() {
+    let t = Tmp::new("entry_function");
+    let length = "/** @param list<int> $xs */\nfunction length(array $xs): int { return -1; }\n";
+    t.write("helpers.php", &format!("<?php\n{length}"));
+    let body = "$xs = [1, 2];\necho count($xs);\n";
+    t.write("index.php", &format!("<?php\nnamespace App;\n{body}"));
+    let out = t.path("out");
+    lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+    let entry = read(&out.join("src/main.phg"));
+    assert!(entry.contains("List.length(xs)"), "{entry}");
+
+    let t = Tmp::new("entry_function_back");
+    t.write(
+        "helpers.php",
+        "<?php\n/** @param list<int> $xs */\nfunction size(array $xs): int { return count($xs); }\n",
+    );
+    t.write(
+        "index.php",
+        &format!("<?php\nnamespace App;\n{length}{body}"),
+    );
+    let out = t.path("out");
+    lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+    let helpers = read(&out.join("src/helpers.phg"));
+    assert!(helpers.contains("List.length(xs)"), "{helpers}");
+}
+
+/// The same for the method of an enum, which becomes a function: `strrev(…)` of the one file would be the other's.
+#[test]
+fn the_entry_file_does_not_find_an_enums_method_of_a_file_without_a_namespace() {
+    let own =
+        "enum S { case A; public static function strrev(string $s): string { return \"own\"; } }\n";
+    let call = "echo strrev(\"ab\");\n";
+    let user = "function back(string $s): string { return strrev($s); }\n";
+    for (helper, entry, bad) in [
+        (
+            own.to_string(),
+            format!("namespace App;\n{call}"),
+            "index.php",
+        ),
+        (
+            user.to_string(),
+            format!("namespace App;\n{own}echo 1;\n"),
+            "helper.php",
+        ),
+        (
+            format!("namespace Lib;\n{own}"),
+            format!("namespace App;\n{call}"),
+            "",
+        ),
+    ] {
+        let t = Tmp::new("entry_enum");
+        t.write("helper.php", &format!("<?php\n{helper}"));
+        t.write("index.php", &format!("<?php\n{entry}"));
+        let out = t.path("out");
+        let lifted = lift_directory(&t.0, &out, VendorMode::Report);
+        let report = read(&out.join("LIFT-REPORT.md"));
+        let refused =
+            report.contains("method of an enum") || report.contains("one meaning for a name");
+        assert_eq!(refused, !bad.is_empty(), "{bad}: {report} {lifted:?}");
+        assert!(bad.is_empty() || report.contains(bad), "{bad}: {report}");
+    }
+}
+
+/// The entry file lands in `package Main`, so a file there finds its functions, which PHP does not.
+#[test]
+fn a_file_without_a_namespace_does_not_find_the_entrys_own_function() {
+    let t = Tmp::new("entry_own");
+    let back = "<?php\nfunction back(string $s): string { return strrev($s); }\n";
+    t.write("helper.php", back);
+    t.write(
+        "index.php",
+        "<?php\nnamespace App;\nfunction strrev(string $s): string { return \"own\"; }\necho back(\"ab\");\n",
+    );
+    let out = t.path("out");
+    lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+    let report = read(&out.join("LIFT-REPORT.md"));
+    assert!(report.contains("Lifted **1 of 2**"), "{report}");
+    assert!(report.contains("PHP's own function"), "{report}");
+}
+
+/// The method of an enum of another namespace is a function of another package: a call of it must not find one here.
+#[test]
+fn a_call_of_an_enums_method_does_not_find_a_function_of_its_own_file() {
+    let count = |name: &str, own: &str, call: &str| {
+        let t = Tmp::new(name);
+        t.write(
+            "S.php",
+            "<?php\nnamespace App;\nenum S { case A;\n\
+             public static function area(float $x): string { return \"enum\"; }\n\
+             public function label(): string { return \"enum\"; } }\n",
+        );
+        let index = format!("<?php\nnamespace Web;\nuse App\\S;\n{own}\necho {call};\n");
+        t.write("index.php", &index);
+        let out = t.path("out");
+        lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+        let report = read(&out.join("LIFT-REPORT.md"));
+        let refused = report.contains("becomes a function of another package");
+        assert_eq!(!refused, report.contains("Lifted **2 of 2**"), "{report}");
+        refused
+    };
+    let area = "function area(float $x): string { return \"own\"; }";
+    let label = "function label(S $s): string { return \"<\" . $s->label() . \">\"; }";
+    let class = "final class P { public function label(): string { return \"p\"; } }\n\
+                 function label(P $p): string { return $p->label(); }";
+    assert!(count("far_static", area, "S::area(1.0)"));
+    assert!(count("far_value", label, "label(S::A)"));
+    assert!(!count("far_alone", "", "S::area(1.0)"));
+    assert!(!count("far_class", class, "label(new P())"));
+    let text = "function area(string $x): string { return \"own\"; }";
+    assert!(!count("far_other", text, "S::area(1.0)"));
+}
+
+/// Which enum a call names is read as PHP reads it, and where its function lands is not where its namespace says for
+/// the entry file, which becomes `package Main`.
+#[test]
+fn a_call_of_an_enums_method_is_judged_by_the_enum_it_names() {
+    let lift = |name: &str, files: &[(&str, &str)]| {
+        let t = Tmp::new(name);
+        t.write(
+            "S.php",
+            "<?php\nnamespace App;\nenum S { case A;\n\
+             public static function area(float $x): string { return \"enum\"; }\n\
+             public function label(): string { return \"enum\"; } }\n",
+        );
+        for (file, body) in files {
+            t.write(file, &format!("<?php\n{body}\n"));
+        }
+        let out = t.path("out");
+        lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+        let report = read(&out.join("LIFT-REPORT.md"));
+        let all = files.len() + 1;
+        let refused = report.contains("becomes a function of another package");
+        let whole = report.contains(&format!("Lifted **{all} of {all}**"));
+        assert_eq!(!refused, whole, "{name}: {report}");
+        (refused, out.join("src"), t)
+    };
+    let own = "function area(float $x): string { return \"own\"; }";
+    let refused = |name: &str, files: &[(&str, &str)]| assert!(lift(name, files).0, "{name}");
+    let aliased = format!("namespace Web;\nuse App\\S as T;\n{own}\necho T::area(1.0);");
+    refused("by_alias", &[("index.php", &aliased)]);
+    let rooted = format!("namespace Web;\n{own}\necho \\App\\S::area(1.0);");
+    refused("by_path", &[("index.php", &rooted)]);
+    // The entry leaves `App` for `Main`, where the function of `helpers.php` is.
+    let entry = ("index.php", "namespace App;\necho S::area(1.0);");
+    refused("entry_leaves", &[("helpers.php", own), entry]);
+    let lib = "namespace Lib;\nenum S { case A;\n\
+               public static function area(float $x): string { return \"lib\"; } }";
+    let other = "namespace App;\nuse Lib\\S as L;\n\
+                 function w(): string { return L::area(1.0); }";
+    refused("one_name", &[("L.php", lib), ("W.php", other)]);
+
+    // Each call means the enum of its own namespace, and no function takes the values of both.
+    let lib = "namespace Lib;\nenum S { case A;\n\
+               public static function area(float $x): string { return \"lib\"; }\n\
+               public function label(): string { return \"lib\"; } }";
+    let near = "namespace Lib;\nfunction w(S $s): string { return S::area(1.0) . $s->label(); }";
+    assert!(!lift("two_apart", &[("L.php", lib), ("W.php", near)]).0);
+
+    let made = "namespace Web;\nuse App\\S;\n\
+                final class P { public function label(): string { return \"p\"; } }\n\
+                function label(S $s): string { return \"own\"; }\n\
+                function go(): string { return (new P())->label(); }";
+    assert!(!lift("made_here", &[("P.php", made)]).0);
+    // `Web\S` is a class, though `App\S` is an enum.
+    let class = "namespace Web;\n\
+                 final class S { const A = 1;\n\
+                 public static function area(float $x): string { return \"class\"; } }";
+    let calls = format!("namespace Web;\n{own}\necho S::area(1.0), S::A;");
+    let (refused, src, _t) = lift(
+        "class_of_its_name",
+        &[("K.php", class), ("index.php", &calls)],
+    );
+    assert!(!refused);
+    let main = read(&src.join("main.phg"));
+    assert!(
+        main.contains("S.area(1.0)") || main.contains("S::area(1.0)"),
+        "{main}"
+    );
+    assert!(!main.contains("new S"), "{main}");
+    let alone = ("index.php", "namespace App;\necho S::area(1.0);");
+    assert!(!lift("entry_alone", &[alone]).0);
+}
+
+/// `\S` in a namespace is the `S` without one.
+#[test]
+fn a_class_named_from_the_root_is_the_one_without_a_namespace() {
+    let t = Tmp::new("from_root");
+    t.write(
+        "S.php",
+        "<?php\nenum S { case A;\npublic static function area(float $x): string { return \"enum\"; } }\n\
+         class Base { public function hi(): string { return \"b\"; } }\n",
+    );
+    t.write(
+        "A.php",
+        "<?php\nnamespace App;\nfinal class A extends \\Base {\n\
+         public function hi(): string { return \\Base::hi() . \\S::area(1.0); }\n\
+         public function s(): \\S { return \\S::A; } }\n",
+    );
+    let out = t.path("out");
+    lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+    let draft = read(&out.join("src/App/A.phg"));
+    for part in ["parent(Base).hi()", "{area(1.0)}", "new S.A()"] {
+        assert!(draft.contains(part), "{part}: {draft}");
+    }
+}
+
+/// The methods of two enums become functions of one package: `S::area(1)` would be `area(1)`, which `T`'s takes too.
+#[test]
+fn methods_of_two_enums_that_could_take_one_call_are_refused() {
+    let t = Tmp::new("two_enums");
+    let file = |name: &str, param: &str| {
+        format!(
+            "<?php\nnamespace App;\nenum {name} {{ case A;\n\
+             public static function area({param} $x): string {{ return \"{name}\"; }} }}\n"
+        )
+    };
+    t.write("S.php", &file("S", "float"));
+    t.write("T.php", &file("T", "int"));
+    let label = |name: &str| {
+        format!(
+            "<?php\nnamespace Other;\nenum {name} {{ case A;\n\
+             public function label(): string {{ return \"{name}\"; }} }}\n"
+        )
+    };
+    t.write("U.php", &label("U"));
+    t.write("V.php", &label("V"));
+    let out = t.path("out");
+    lift_directory(&t.0, &out, VendorMode::Report).expect("the directory lifts");
+    let report = read(&out.join("LIFT-REPORT.md"));
+    assert!(report.contains("Lifted **2 of 4**"), "{report}");
+    assert!(
+        report.contains("beside another function `area`"),
+        "{report}"
+    );
+}
+
 /// Text that looks like an entry inside a string makes no entry of a class file.
 #[test]
 fn an_entry_attribute_inside_a_string_is_no_entry() {

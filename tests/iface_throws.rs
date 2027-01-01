@@ -44,6 +44,13 @@ class G implements Child {
         "E-OVERRIDE-SIG",
         "`get`",
     );
+    // One that says nothing of the parent's type parameter, which the method may answer with its own.
+    refused(
+        "interface Get<T> { function get(): T?; } interface Some extends Get {}
+class G<T> implements Some { function get(): T? throws BadError { throw new BadError(\"b\"); } }",
+        "E-OVERRIDE-SIG",
+        "`get`",
+    );
 }
 
 #[test]

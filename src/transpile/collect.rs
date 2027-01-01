@@ -153,7 +153,7 @@ impl Transpiler {
         }
         self.record_renames(program);
         self.eq_fields = eq_shape::eq_fields(program);
-        self.dump_fields = runtime_php_debug::dump_fields(program);
+        self.dump_fields = runtime_php_debug::dump_fields(program, &self.silent_types);
     }
 
     /// T6c: a class's, interface's or trait's method return kind and type; overloads that differ

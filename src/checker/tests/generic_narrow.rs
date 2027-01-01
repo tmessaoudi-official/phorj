@@ -18,9 +18,10 @@ fn errs(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// The three narrowing forms, each reading `v` as an `int` operand.
-fn forms(scrut: &str) -> [String; 3] {
+/// The narrowing forms, each reading `v` as an `int` operand.
+fn forms(scrut: &str) -> [String; 4] {
     [
+        format!("function f({scrut} x) -> int {{ return match (x) {{ Box {{ v }} => v + 1, default => 0, }}; }}"),
         format!("function f({scrut} x) -> int {{ return match (x) {{ Box b => b.v + 1, default => 0, }}; }}"),
         format!("function f({scrut} x) -> int {{ if (x instanceof Box) {{ int r = x.v * 2; return r; }} return 0; }}"),
         format!("function f({scrut} x) -> int {{ var b = x as Box; int r = b!.v + 1; return r; }}"),
@@ -54,6 +55,63 @@ fn a_narrowed_generic_member_keeps_the_arguments_its_static_type_names() {
 /// A use that needs the type is refused (arithmetic, a typed binding, a typed argument, a member of it).
 fn refused_unknown(e: &[String]) -> bool {
     e.iter().any(|m| m.contains("unknown"))
+}
+
+/// An order is such a use, and so is a map's key: PHP would order a decimal as the text it holds, and keep
+/// `"8"` as `8`.
+#[test]
+fn an_unknown_value_has_no_order_and_is_no_key() {
+    for (use_, code) in [
+        ("discard x.xs.sort();", "E-NOT-ORDERED"),
+        ("discard x.xs.max();", "E-NOT-ORDERED"),
+        ("discard low(x.xs);", "E-BOUND-NOT-SATISFIED"),
+        ("discard keyed(x.xs);", "E-BOUND-NOT-SATISFIED"),
+    ] {
+        let src = format!(
+            "package Main; import Core.List; import Core.Bound.Ordered; import Core.Bound.Key; interface Tag {{}}
+             class Box<T> implements Tag {{ constructor(public List<T> xs) {{}} }}
+             function low<T: Ordered>(List<T> xs): bool {{ return xs[0] < xs[1]; }}
+             function keyed<T: Key>(List<T> xs): int {{ Map<T, int> m = [xs[0] => 1]; return m[xs[0]]; }}
+             function f(Tag x): void {{ if (x is Box) {{ {use_} }} }}"
+        );
+        // The whole front end: the bounds are imported.
+        let program = crate::cli::parse_program(&src).expect("parses");
+        let all = crate::cli::front_end_diagnostics(&program);
+        let e: Vec<_> = all.iter().map(|d| (d.code, &d.message)).collect();
+        assert_eq!(e.len(), 1, "`{use_}`: got {e:?}");
+        assert_eq!(e[0].0, Some(code), "`{use_}`: got {e:?}");
+        assert!(e[0].1.contains("`unknown`"), "`{use_}`: got {e:?}");
+    }
+}
+
+/// A generic interface too: its own `T` was left in what its methods give, and a `T` of the code around took it.
+#[test]
+fn a_narrowed_generic_interface_says_nothing_of_its_arguments() {
+    let decls = "interface Tag {} interface Getter<T> { function get(): T; }
+                 class D implements Tag, Getter<decimal> { function get(): decimal { return 1.5d; } }
+                 class N implements Getter<int> { function get(): int { return 1; } }
+                 class Box<T> implements Tag { constructor(public T v) {} }";
+    for body in [
+        "function f<T>(Tag a, T x): T { if (a is Getter) { return a.get(); } return x; }",
+        "function f<T>(Tag a, T x): T { return match (a) { Getter g => g.get(), default => x }; }",
+        "function f<T>(Tag a, T x): T { var g = a as Getter; return g!.get(); }",
+        "function f<T>(Tag a, T x): T { return match (a) { Box { v } => v, default => x }; }",
+        "function f(Tag a): int { if (a is Getter) { return a.get() + 1; } return 0; }",
+    ] {
+        let found = errors_of(&format!("{decls} {body}"));
+        let e: Vec<String> = found.into_iter().map(|d| d.message).collect();
+        assert!(refused_unknown(&e), "`{body}`: got {e:?}");
+    }
+    for body in [
+        "function f(N a): int { if (a is Getter) { return a.get() + 1; } return 0; }",
+        "function f(Getter<int> | D a): int { return match (a) { D d => 0, Getter g => 1 }; }",
+        "function f(N | int a): int { return match (a) { Getter g => g.get() + 1, default => 0 }; }",
+        "function f(Tag a): bool { if (a is Getter) { return a.get() == a.get(); } return false; }",
+    ] {
+        let found = errors_of(&format!("{decls} {body}"));
+        let e: Vec<String> = found.into_iter().map(|d| d.message).collect();
+        assert!(e.is_empty(), "`{body}`: got {e:?}");
+    }
 }
 
 #[test]

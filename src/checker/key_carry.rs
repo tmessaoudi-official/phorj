@@ -7,7 +7,7 @@
 //! the PHP program, where some key read needs it. The native legs keep a key's kind in the value.
 
 use super::*;
-use crate::native::bounds::KEY_READ;
+use crate::native::bounds::{EQUATED, KEY_READ};
 
 /// A type parameter of one declaration: the `Span.start` of the declaration, and the name.
 pub type CarryId = (usize, String);
@@ -65,9 +65,9 @@ pub(super) fn carried_by(bound: &str) -> Option<usize> {
     bound.strip_prefix(CARRIED)?.parse().ok()
 }
 
-/// Whether `bound` says something about keys and asks nothing of the type.
+/// Whether `bound` only says what a value is used for, and asks nothing of the type.
 pub(super) fn is_carried(bound: &str) -> bool {
-    bound == KEY_READ || bound.starts_with(CARRIED)
+    bound == KEY_READ || bound == EQUATED || bound.starts_with(CARRIED)
 }
 
 impl Checker {
@@ -152,6 +152,11 @@ impl Checker {
     ) {
         if let Some((p, _)) = bounds.iter().find(|(_, b)| b == KEY_READ) {
             self.record_key_read(theta.get(p), span);
+        }
+        if let Some(ty) = bounds.iter().find(|(_, b)| b == EQUATED) {
+            if let Some(ty) = theta.get(&ty.0) {
+                self.record_equal(ty, span);
+            }
         }
         self.record_dump_call(bounds, theta, span);
         let shape = |p: &String| theta.get(p).map_or(KeyShape::Unknown, Self::key_shape);

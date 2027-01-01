@@ -280,6 +280,22 @@ Node<decimal> l = new Node(1.5d); l.next = new Node(2.5d); discard Debug.dump(l)
     );
 }
 
+/// Seen as its generic parent, whose `T` it has in another place.
+#[test]
+fn an_instance_seen_as_its_parent_is_printed_by_its_own_type_parameters() {
+    agree(
+        "open class Box<T> { constructor(public T v) {} function self(): Box<T> { return this; } }
+class Named<K, T> extends Box { constructor(public K k, T v) { parent.constructor(v); } }
+class Fix { constructor(public Box<decimal> b) {} }",
+        "discard Debug.dump([new Named(\"1.0\", 5d).self()]);
+discard Debug.dump(new Fix(new Named(\"1.0\", 5d).self()));",
+        &[
+            "[Named { k: \"1.0\", v: 5 }]",
+            "Fix { b: Named { k: \"1.0\", v: 5 } }",
+        ],
+    );
+}
+
 /// A union says what its classes are only where they agree, and its value may be of a class it does not
 /// name: the instance knows better.
 #[test]
@@ -436,7 +452,7 @@ function main(): void {{ new Sub().add({v}); }}
         )
     };
     let lost = cmd_transpile(&heir("1.5d")).unwrap_err();
-    let says = "a class that extends a generic one does not say what its `T` is, and PHP does not keep the \
+    let says = "a generic class is not told what its `T` is by a class that extends it, and PHP does not keep the \
                 type of the value `Debug.dump` prints";
     assert!(lost.contains(says), "{lost}");
     let inherits = |v: &str| {

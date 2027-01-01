@@ -71,7 +71,7 @@ pub(in crate::lift::lifter) fn refuse_two_meanings(prog: &php::PhpProgram) -> Re
         } else {
             crate::php_names::is_php_builtin_class_name(local)
         };
-        if of_php && path.len() > 1 {
+        if of_php && !same(&path, std::slice::from_ref(local)) {
             return Err(format!(
                 "lift: line {}: `{written}` is `{}` here, and a draft takes `{local}` for PHP's own. Write `\\{local}` if \
                  PHP's is meant, else rename it.",
@@ -85,8 +85,7 @@ pub(in crate::lift::lifter) fn refuse_two_meanings(prog: &php::PhpProgram) -> Re
             && !draft_takes(last)
             && CURRENT.with(|c| {
                 let c = c.borrow();
-                let mut all = c.functions.iter();
-                all.any(|(home, name)| home == ns && name.eq_ignore_ascii_case(last))
+                c.lowered.iter().any(|name| name.eq_ignore_ascii_case(last))
             });
         let hidden = of_enum || (path.len() == 1 && !ns.is_empty() && declared);
         let other = known.entry(local.clone()).or_insert_with(|| path.clone());
@@ -128,6 +127,24 @@ pub(in crate::lift) fn draft_takes(name: &str) -> bool {
     SHAPED.contains(&name.as_str()) || crate::native::lift_of(&name).is_some()
 }
 
+/// Refuse a name the draft copies as it is, of PHP's own function `name`, where the draft's package has a function of that name
+/// that PHP does not see here: a method of an enum becomes one, and the entry's own are in `package Main`.
+pub(in crate::lift::lifter) fn refuse_enum_method(name: &str) -> Result<(), String> {
+    let taken = CURRENT.with(|c| {
+        let c = c.borrow();
+        let is = |all: &BTreeSet<String>| all.iter().any(|n| n.eq_ignore_ascii_case(name));
+        (is(&c.lowered) || is(&c.php_of_entry)) && !is(&c.declared)
+    });
+    if taken {
+        return Err(format!(
+            "lift: `{name}(…)` is PHP's own function, and the draft has another function `{name}` beside it (the method of an \
+             enum becomes one, and the entry file lands in `package Main`): the call would find that one. Rename it and \
+             re-run."
+        ));
+    }
+    Ok(())
+}
+
 /// Refuse a class of the project with the name of a module of phorj's own that this draft imports: `Math` beside
 /// `abs(…)`, which is `Core.Math`'s. Where the class is in another file, only when this one names it.
 pub(in crate::lift::lifter) fn refuse_named_like_an_import(
@@ -162,7 +179,12 @@ pub(in crate::lift::lifter) fn refuse_named_like_an_import(
                     .or(u.path.last())
                     .is_some_and(|l| l == name)
         });
-        if (of_project || used) && named(name) {
+        // Neither here nor in a file read with this one, and no class of PHP's: `\Math::abs(…)`.
+        let elsewhere = !crate::php_names::is_php_builtin_class_name(name)
+            && prog.names.iter().any(|n| {
+                n.kind == php::PhpNameKind::Class && n.segs.last().is_some_and(|l| l == name)
+            });
+        if elsewhere || (of_project || used) && named(name) {
             return Err(one_name_for_two(name, &path.join(".")));
         }
     }
@@ -172,7 +194,7 @@ pub(in crate::lift::lifter) fn refuse_named_like_an_import(
 /// The refusal of a draft that imports `import` of phorj's own beside a type `name`.
 pub(in crate::lift::lifter) fn one_name_for_two(name: &str, import: &str) -> String {
     format!(
-        "lift: this file sees a type `{name}` (its own, one beside it or from a `use`), and the draft imports phorj's own \
+        "lift: this file sees a type `{name}` (its own, one beside it, or one it names), and the draft imports phorj's own \
          `{import}`, so one name would mean both. Rename the type and re-run; one from a `use` can be imported under \
          another name instead (`use … as Other;`)."
     )

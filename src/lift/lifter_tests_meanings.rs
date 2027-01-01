@@ -81,6 +81,8 @@ fn a_word_a_draft_takes_for_phps_own_is_phps_own() {
         "try { throw new \\RuntimeException(\"x\"); } catch (RuntimeException $e) { echo \"caught\"; }",
         "use Lib\\InvalidArgumentException;\nfunction f(): void { throw new InvalidArgumentException(\"x\"); }",
         "function f(): void { throw new \\Lib\\LogicException(\"x\"); }",
+        // Another class of PHP's own has the name here.
+        "use Exception as RuntimeException;\nfunction f(): void { throw new RuntimeException(\"x\"); }",
     ] {
         let e = refused(&format!("<?php\nnamespace App;\n{php}\n"));
         assert!(e.contains("for PHP's own"), "{php}: {e}");
@@ -102,6 +104,13 @@ fn a_class_named_like_a_module_the_draft_imports_is_refused() {
             let e = refused(&format!("<?php\n{head}{php}\n"));
             assert!(e.contains("phorj's own"), "{head}{php}: {e}");
         }
+    }
+    // A class of a file that was not read.
+    for class in ["\\Math", "\\Lib\\Math", "Math"] {
+        let e = refused(&format!(
+            "<?php\nnamespace App;\necho {class}::abs(-1) + abs(-3);\n"
+        ));
+        assert!(e.contains("phorj's own"), "{class}: {e}");
     }
     // phorj reads `Entry` only in an attribute, so a class may have the name.
     let entry = "class Entry { public function __construct(public string $t) {} }\n\
@@ -150,6 +159,191 @@ fn a_path_with_one_meaning_lifts() {
         "<?php\nnamespace App;\nuse Lib\\Money;\nfunction f(): void { $m = new money\\Kind(1); }\n",
     );
     assert!(lifted.contains("import Lib.Money.Kind;"), "{lifted}");
+}
+
+#[test]
+fn a_function_of_the_project_does_not_answer_a_call_of_phorjs_own() {
+    let shout = |head: &str, call: &str| {
+        checks_clean(&format!(
+            "<?php\n{head}function contains(string $h, string $n): bool {{ return {call}; }}\necho contains(\"abc\", \"b\");\n"
+        ))
+    };
+    for head in ["", "namespace App;\n"] {
+        let out = shout(head, "str_contains($h, $n)");
+        assert!(out.contains("String.contains(h, n)"), "{out}");
+    }
+    // An enum's method, which becomes a function.
+    let out = checks_clean(
+        "<?php\nenum Suit { case A; public static function length(string $s): int { return 9; } }\n\
+         echo mb_strlen(\"abc\") . Suit::length(\"abc\");\n",
+    );
+    assert!(out.contains("String.length("), "{out}");
+    // Nothing of that name: the call reads as phorj's own.
+    let out = checks_clean("<?php\nfunction f(string $h): bool { return str_contains($h, \"b\"); }\necho f(\"abc\");\n");
+    assert!(out.contains("h.contains(\"b\")"), "{out}");
+}
+
+/// A method of the subject's class goes before phorj's own function of that name: `count($bag)` as `bag.length()` would
+/// call it. Phorj's own takes no object, which `phg check` says.
+#[test]
+fn a_method_of_the_project_does_not_answer_a_call_of_phorjs_own() {
+    let bag = "final class Bag implements Countable { public function count(): int { return 2; }\n\
+               public function length(): int { return 9; } }\n";
+    let out = drafted(&format!("<?php\n{bag}echo count(new Bag());\n"));
+    assert!(out.contains("List.length(new Bag())"), "{out}");
+    let name = "final class Name { public function __toString(): string { return \"abc\"; }\n\
+                public function contains(string $s): bool { return false; }\n\
+                public function startsWith(string $s): bool { return str_starts_with($this, $s); } }\n";
+    let out = drafted(&format!(
+        "<?php\n{name}echo str_contains(new Name(), \"b\") ? 1 : 2;\n"
+    ));
+    assert!(out.contains("String.contains(new Name(), "), "{out}");
+    assert!(out.contains("String.startsWith(this, s)"), "{out}");
+}
+
+/// An own function answers a call only with as many arguments as it takes.
+#[test]
+fn an_own_function_with_other_arguments_leaves_the_call_as_it_reads() {
+    for own in [
+        "filter(string $s): string { return $s; }",
+        "filter(): int { return 1; }",
+    ] {
+        let out = checks_clean(&format!(
+            "<?php\nfunction {own}\n/** @param list<int> $xs\n * @return list<int> */\n\
+             function big(array $xs): array {{ return array_filter($xs, fn (int $x): bool => $x > 1); }}\n\
+             echo count(big([1, 2, 3]));\n"
+        ));
+        assert!(out.contains("xs.filter("), "{out}");
+    }
+    // One argument may be left out.
+    let out = drafted(
+        "<?php\nfunction repeat(string $s, int $n = 2, bool $b = true): string { return \"own\"; }\n\
+         echo str_repeat(\"ab\", 2);\n",
+    );
+    assert!(out.contains("String.repeat("), "{out}");
+}
+
+/// The method of an enum becomes a function, and phorj picks among functions of one name by their types.
+#[test]
+fn an_enums_method_beside_a_function_that_could_take_its_call_is_refused() {
+    let both = |own: &str| {
+        format!(
+            "<?php\nenum S {{ case A; public static function area(float $x): string {{ return \"enum\"; }} }}\n\
+             function area({own}): string {{ return \"own\"; }}\necho S::area(1);\n"
+        )
+    };
+    for own in [
+        "int $x",
+        "float $x",
+        "?float $x",
+        "int $x, int $y = 1",
+        "$x",
+    ] {
+        let e = refused(&both(own));
+        assert!(e.contains("`area`"), "{own}: {e}");
+    }
+    checks_clean(&both("string $x").replace("S::area(1)", "S::area(1.0)"));
+    checks_clean(&both("float $x, int $y").replace("S::area(1)", "S::area(1.0)"));
+    checks_clean(&both("?string $x").replace("S::area(1)", "S::area(1.0)"));
+    let list = both("array $x").replace(
+        "function area(a",
+        "/** @param list<int> $x */\nfunction area(a",
+    );
+    checks_clean(&list.replace("S::area(1)", "S::area(1.0)"));
+}
+
+/// What a method is called on is a value of its enum: no class of the project and no other enum is one, an interface
+/// may be.
+#[test]
+fn a_class_is_no_value_of_an_enum() {
+    let beside = |first: &str| {
+        format!(
+            "<?php\ninterface Named {{}}\nfinal class U {{}}\nenum T {{ case B; }}\n\
+             enum S implements Named {{ case A;\npublic function label(): string {{ return \"enum\"; }}\n\
+             public function twice(): string {{ return self::label() . $this->label(); }} }}\n\
+             function label({first} $u): string {{ return \"own\"; }}\necho S::A->twice();\n"
+        )
+    };
+    for apart in ["U", "T", "?U", "?string", "bool"] {
+        let out = lift_source(&beside(apart));
+        assert!(out.is_ok(), "{apart}: {out:?}");
+    }
+    for fits in ["S", "?S", "Named", "mixed"] {
+        let e = refused(&beside(fits));
+        assert!(e.contains("`label`"), "{fits}: {e}");
+    }
+}
+
+#[test]
+fn a_call_of_phps_own_never_finds_an_enums_method() {
+    for php in [
+        "enum Suit { case A; public static function similar_text(string $s): string { return \"own\"; } }\n\
+         echo similar_text(\"ABC\");",
+        "enum Suit { case A; public static function implode(string $a, string $b, string $c): string { return \"own\"; } }\n\
+         echo implode(\"a\", \"b\", \"c\");",
+        "enum Suit { case A; public static function nl2br(string $s): string { return \"own\"; } }\n$f = nl2br(...);\necho $f(\"a\");",
+    ] {
+        for head in ["", "namespace App;\n"] {
+            let e = refused(&format!("<?php\n{head}{php}\n"));
+            assert!(e.contains("method of an enum") || e.contains("one meaning for a name"), "{head}{php}: {e}");
+        }
+    }
+}
+
+/// A `use` of a class gives no function away: `trim(…)` is still PHP's own, and the draft has the enum's.
+#[test]
+fn an_imported_class_is_no_function_of_that_name() {
+    for used in [
+        "use Lib\\Trim;",
+        "use Exception as Trim;",
+        "use Lib\\Trim as TRIM;",
+    ] {
+        let e = refused(&format!(
+            "<?php\nnamespace App;\n{used}\nenum S {{ case A; public static function trim(string $s, string $c): string {{ return \"own\"; }} }}\n\
+             echo trim(\"xax\", \"x\");\n"
+        ));
+        assert!(
+            e.contains("method of an enum") || e.contains("one meaning for a name"),
+            "{used}: {e}"
+        );
+    }
+}
+
+/// A loop's variable is what the loop gives it, whatever a variable of that name was declared before.
+#[test]
+fn a_loop_variable_is_not_the_map_of_that_name() {
+    let out = checks_clean(
+        "<?php\n/** @param list<list<int>> $rows */\nfunction f(array $rows, bool $b): int {\n\
+         $n = 0;\nif ($b) { /** @var array<string, int> $row */ $row = [\"a\" => 1]; $n = $row[\"a\"]; }\n\
+         foreach ($rows as $row) { foreach (array_map(fn(int $x): int => $x + 1, $row) as $y) { $n += $y; } }\n\
+         return $n;\n}\necho f([[1, 2]], true);\n",
+    );
+    assert!(out.contains("import Core.List;"), "{out}");
+    assert!(!out.contains("import Core.Map;"), "{out}");
+}
+
+/// Nor is a variable that is declared anew after the block that declared the map, or taken out of a list.
+#[test]
+fn a_variable_declared_anew_is_not_the_map_of_that_name() {
+    let map =
+        "if ($b) { /** @var array<string, int> $row */ $row = [\"a\" => 1]; $n = $row[\"a\"]; }\n";
+    let each = "foreach (array_map(fn(int $x): int => $x + 1, $row) as $y) { $n += $y; }";
+    for (param, rest) in [
+        ("list<list<int>> $rows", format!("$row = [1, 2];\n{each}")),
+        (
+            "list<array{list<int>, int}> $rows",
+            format!("foreach ($rows as [$row, $k]) {{ {each} }}"),
+        ),
+        (
+            "array{list<int>, int} $rows",
+            format!("[$row, $k] = $rows;\n{each}"),
+        ),
+    ] {
+        let out = checks_clean(&format!(
+            "<?php\n/** @param {param} */\nfunction f(array $rows, bool $b): int {{\n$n = 0;\n{map}{rest}\nreturn $n;\n}}\necho 1;\n"
+        ));
+        assert!(!out.contains("import Core.Map;"), "{out}");
+    }
 }
 
 #[test]

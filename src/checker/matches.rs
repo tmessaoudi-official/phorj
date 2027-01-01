@@ -446,9 +446,13 @@ impl Checker {
                         );
                     }
                 }
-                // Each named field must exist on the class; its sub-pattern checks against the
-                // field's declared type (so a nested struct / literal / rename binds at the right
-                // type — the operand-type then flows to the compiler's `CTy` via class_field_ctys).
+                // Each named field must exist on the class; its sub-pattern checks against the field's
+                // type as read off the narrowed value (`generic_narrow`), whose operand type the
+                // compiler has from class_field_ctys.
+                let theta = match self.narrowed_class_ty(type_name, scrut) {
+                    Ty::Named(_, args) => self.class_subst(type_name, &args),
+                    _ => HashMap::new(),
+                };
                 for fp in fields {
                     let key = self.member_key(MemberKind::Field, type_name, &fp.field, *span);
                     let fty = self
@@ -464,7 +468,7 @@ impl Checker {
                                 .get(type_name)
                                 .and_then(|ci| ci.field_vis.get(&key).cloned());
                             self.enforce_member_vis(v, &fp.field, *span, true);
-                            self.check_pattern(&fp.pat, &t);
+                            self.check_pattern(&fp.pat, &apply_subst(&t, &theta));
                         }
                         None if is_class => {
                             self.err_coded(
@@ -493,6 +497,8 @@ impl Checker {
                 span,
                 format!("pattern of type `{want}` cannot match scrutinee of type `{scrut}`"),
             );
+        } else {
+            self.judge_literal(scrut, want, span);
         }
     }
 }

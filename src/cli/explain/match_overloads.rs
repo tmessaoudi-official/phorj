@@ -50,7 +50,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              the value's type can also be `decimal`, `bytes`, `Html` or `Attr`, which are strings in the\n\
              generated PHP, or is a type parameter, which can stand for one, PHP cannot tell them apart.\n\
              Split the type so the test is clear, test the other members another way, or let the caller\n\
-             of a generic function pass what it knows (a `bool`, or a function that gives the text).\n"
+             of a generic function pass what it knows (a `bool`, or a function that gives the text).\n\n\
+             A literal arm (`\"1.50\" => …`, `1.5d => …`) is refused the same way for a `string | decimal`: in\n\
+             the generated PHP the text and the decimal are one string, so the arm would match both.\n"
         }
         "E-MATCH-GUARD-EXHAUST" => {
             "E-MATCH-GUARD-EXHAUST — a shape is covered only by guarded arms.\n\n\

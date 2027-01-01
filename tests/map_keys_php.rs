@@ -220,10 +220,7 @@ Output.printLine(\"{new Same(3).ks([1 => 1])[0] + 1}\");",
         let src = program(heirs, call);
         cmd_run(&src).expect("the native legs keep a key's kind");
         let refused = cmd_transpile(&src).expect_err(call);
-        assert!(
-            refused.contains("does not say what its `K` is"),
-            "{refused}"
-        );
+        assert!(refused.contains("is not told what its `K` is"), "{refused}");
     }
 }
 
@@ -284,7 +281,7 @@ class C<K> extends P { constructor(Map<K, int> m) { parent.constructor(m); } fun
     );
     assert_eq!(cmd_run(&src).unwrap(), "[1]\n");
     let why = cmd_transpile(&src).unwrap_err();
-    assert!(why.contains("does not say what its `K` is"), "{why}");
+    assert!(why.contains("is not told what its `K` is"), "{why}");
     agree(
         "open class P<K> { constructor(protected Map<K, int> m) {} open function ks(): List<K> { return Map.keys(this.m); } }
 class C<K> extends P { constructor(Map<K, int> m) { parent.constructor(m); } function ks(): List<K> { return parent.ks(); } }",
@@ -310,7 +307,7 @@ fn what_an_heir_inherits_reads_the_keys_too() {
         let src = program(&types, body);
         cmd_run(&src).expect("the native legs run it");
         let why = cmd_transpile(&src).expect_err(body);
-        assert!(why.contains("does not say what its `K` is"), "{why}");
+        assert!(why.contains("is not told what its `K` is"), "{why}");
     };
     let own = "class C<K> extends P { constructor(Map<K, int> a) { parent.constructor(a); } }";
     let none = "class C<K> extends P { }";

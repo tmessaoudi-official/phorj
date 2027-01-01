@@ -108,7 +108,10 @@ impl Checker {
                 continue;
             }
             let info = self.classes.get(source)?;
-            let sigs = info.methods.get(method)?.clone();
+            let mut sigs = info.methods.get(method)?.clone();
+            for sig in &mut sigs {
+                dropped_params::drop_in_sig(sig, &c.type_params);
+            }
             let vis = info.method_vis.get(method).map(|(v, owner)| {
                 let owner = if is_trait { &c.name } else { owner };
                 (*v, owner.clone())

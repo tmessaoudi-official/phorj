@@ -39,9 +39,16 @@ impl Place {
             let name = u.alias.as_ref().or(u.path.last())?;
             Some((name.to_lowercase(), name.clone(), u.path.clone()))
         });
+        // `\S`: a class without a namespace, which needs no `use`.
+        let of_root = prog.names.iter().filter_map(|n| match &n.segs[..] {
+            [name] if n.rooted && n.kind == php::PhpNameKind::Class => {
+                Some((name.to_lowercase(), name.clone(), n.segs.clone()))
+            }
+            _ => None,
+        });
         Place {
             namespace: prog.namespace.clone(),
-            uses: named.collect(),
+            uses: named.chain(of_root).collect(),
         }
     }
 
@@ -54,13 +61,16 @@ impl Place {
     fn key(&self, name: &str) -> String {
         match self.used(name) {
             Some((_, _, path)) => path.join("\\").to_lowercase(),
-            None => {
-                let mut path = self.namespace.clone();
-                path.push(name.to_string());
-                path.join("\\").to_lowercase()
-            }
+            None => full_name(&self.namespace, name).to_lowercase(),
         }
     }
+}
+
+/// The class `name` of `namespace`: `App\Base`.
+pub(super) fn full_name(namespace: &[String], name: &str) -> String {
+    let mut path = namespace.to_vec();
+    path.push(name.to_string());
+    path.join("\\")
 }
 
 #[derive(Clone)]
@@ -110,9 +120,8 @@ impl Kin {
                 class.methods.insert(m.name.to_lowercase(), how);
             }
         }
-        let mut full = prog.namespace.clone();
-        full.push(c.name.clone());
-        self.classes.insert(full.join("\\").to_lowercase(), class);
+        let key = full_name(&prog.namespace, &c.name).to_lowercase();
+        self.classes.insert(key, class);
     }
 
     pub(super) fn extend(&mut self, other: Kin) {
@@ -159,9 +168,8 @@ impl Kin {
     /// The key of the class being lifted, and those of its ancestors, nearest first, each with its name as
     /// written; it ends at one no file declares.
     fn line(&self, class: &str) -> Vec<(String, String)> {
-        let mut path = self.here.namespace.clone();
-        path.push(class.to_string());
-        let mut line = vec![(path.join("\\").to_lowercase(), class.to_string())];
+        let own = full_name(&self.here.namespace, class).to_lowercase();
+        let mut line = vec![(own, class.to_string())];
         // No longer than the classes there are, however the clauses run in a ring.
         while line.len() <= self.classes.len() {
             let above = self.classes.get(&line[line.len() - 1].0);
@@ -171,6 +179,11 @@ impl Kin {
             line.push(parent);
         }
         line
+    }
+
+    /// The full name, in small letters, of what `name` means in the file being lifted.
+    pub(super) fn key(&self, name: &str) -> String {
+        self.here.key(name)
     }
 
     fn method(&self, line: &[(String, String)], name: &str) -> Option<(usize, &Method)> {

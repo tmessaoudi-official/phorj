@@ -89,7 +89,15 @@ impl Compiler<'_> {
     ) -> Result<(), String> {
         match pat {
             Pattern::Wildcard(_) | Pattern::Binding { .. } => {}
-            Pattern::Int(n, _) => self.emit_literal_test(m_slot, path, Value::Int(*n), skips, line),
+            Pattern::Int(n, span) => {
+                // `2 == 2.0d`, but the arm `2` is for an int alone.
+                if self.reified_operands.int_arms.contains(&span.start) {
+                    self.emit_load_path(m_slot, path, line);
+                    self.emit(Op::IsInstance("int".into()), line);
+                    skips.push(self.emit_jump(Op::JumpIfFalse(0), line));
+                }
+                self.emit_literal_test(m_slot, path, Value::Int(*n), skips, line);
+            }
             Pattern::Float(x, _) => {
                 self.emit_literal_test(m_slot, path, Value::Float(*x), skips, line);
             }

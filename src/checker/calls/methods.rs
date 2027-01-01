@@ -4,6 +4,7 @@
 //! `dispatch_named` / `dispatch_intersection`; member reads in `member`, the substitution builders
 //! in `subst`, visibility enforcement in `visibility`, and the SQL-injection lint in `lint`.
 
+use super::overloads::CalleeParams;
 use super::*;
 
 impl Checker {
@@ -219,8 +220,11 @@ impl Checker {
         self.check_method_sigs(
             name,
             &sigs,
-            &method_tps,
-            &method_bounds,
+            CalleeParams {
+                names: &method_tps,
+                bounds: &method_bounds,
+                ..CalleeParams::default()
+            },
             Some(callee),
             args,
             tf,

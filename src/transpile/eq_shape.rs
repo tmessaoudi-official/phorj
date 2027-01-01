@@ -8,10 +8,12 @@
 //!
 //! The PHP form of a shape is `0` (no decimal), `1` (a decimal), `['p' => i]` (the owner's type
 //! argument `i`) or an array of the parts that hold one: `'s'` the value itself, `'e'` each element of a
-//! list or value of a map, `'t'` a tuple's positions, `'g'` a generic type's arguments (`'i'` when that
-//! type is an interface, whose arguments a class need not repeat in its own order).
+//! list or value of a map, `'t'` a tuple's positions, `'g'` a generic type's arguments. An interface's are
+//! left out, and those of a class whose heir has them in another order: they say nothing of the class's own, which
+//! the instance says itself (`equal_told.rs`).
 
 use super::*;
+use crate::checker::equal::classes_written_beside;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The own fields of a class or trait, and an enum variant's payload, with their shapes.
@@ -29,6 +31,8 @@ pub(super) struct EqShape {
     args: Vec<EqShape>,
     /// The generic type `args` belongs to.
     of: Option<String>,
+    /// Classes in a union: the instance says what its type arguments are (`ASK_INSTANCE`).
+    beside: bool,
 }
 
 impl EqShape {
@@ -51,7 +55,47 @@ impl EqShape {
         self.tuple = zip_longest(self.tuple, o.tuple);
         self.args = zip_longest(self.args, o.args);
         self.of = self.of.or(o.of);
+        match self.beside || o.beside {
+            true => self.asked(),
+            false => self,
+        }
+    }
+
+    /// The same without type arguments: what only the instance says.
+    pub(super) fn asked(mut self) -> EqShape {
+        self.args.clear();
+        self.of = None;
+        self.beside = true;
         self
+    }
+
+    pub(super) fn decimal() -> EqShape {
+        EqShape {
+            dec: true,
+            ..EqShape::default()
+        }
+    }
+
+    pub(super) fn elements(e: EqShape) -> EqShape {
+        EqShape {
+            elem: Some(Box::new(e)),
+            ..EqShape::default()
+        }
+    }
+
+    pub(super) fn positions(tuple: Vec<EqShape>) -> EqShape {
+        EqShape {
+            tuple,
+            ..EqShape::default()
+        }
+    }
+
+    pub(super) fn instantiation(of: &str, args: Vec<EqShape>) -> EqShape {
+        EqShape {
+            args,
+            of: Some(of.to_string()),
+            ..EqShape::default()
+        }
     }
 
     /// The shape of a value of kind `k`.
@@ -81,7 +125,9 @@ impl EqShape {
             Type::Erased(_, i) => s.param = *i,
             Type::Optional { inner, .. } => return Self::of_type(inner),
             Type::Union(ms, _) | Type::Intersection(ms, _) => {
-                return ms.iter().fold(s, |s, m| s.or(Self::of_type(m)));
+                let all = ms.iter().fold(s, |s, m| s.or(Self::of_type(m)));
+                let one = !matches!(ty, Type::Union(..)) || classes_written_beside(ms).is_empty();
+                return if one { all } else { all.asked() };
             }
             Type::Tuple(ms, ..) => s.tuple = ms.iter().map(Self::of_type).collect(),
             Type::FixedList { elem, .. } => s.elem = Some(Box::new(Self::of_type(elem))),
@@ -193,14 +239,15 @@ impl Transpiler {
         if !s.tuple.iter().all(EqShape::is_plain) {
             parts.push(format!("'t' => {}", list(&s.tuple)));
         }
-        if !s.args.iter().all(EqShape::is_plain) {
+        let of = s.of.as_ref();
+        let own = of.is_none_or(|n| {
+            !self.silent_types.contains(n) && (self.classes.contains(n) || self.enums.contains(n))
+        });
+        if own && !s.args.iter().all(EqShape::is_plain) {
             parts.push(format!("'g' => {}", list(&s.args)));
-            let of = s.of.as_ref();
-            if of.is_some_and(|n| !self.classes.contains(n) && !self.enums.contains(n)) {
-                parts.push("'i' => 1".to_string());
-            }
         }
         match parts.as_slice() {
+            [] => "0".to_string(),
             [one] if s.dec => one.replace("'s' => ", ""),
             _ => format!("[{}]", parts.join(", ")),
         }
@@ -209,7 +256,56 @@ impl Transpiler {
     /// The body of `__phorj_eq_fields`: one row per class and variant with a field that can hold a
     /// decimal.
     pub(super) fn eq_fields_php(&self) -> String {
-        self.field_rows(&self.eq_fields, |s, _, _| self.eq_shape_php(s))
+        self.field_rows(&self.eq_fields, |s, owner, class| {
+            self.eq_shape_php(&s.renumbered(&self.param_of(owner, class)))
+        })
+    }
+
+    /// The place in the type parameters of `class` of each of its parent `owner`: the one of its name
+    /// (`checker/heir_bounds.rs`), if it and every class between declare it.
+    pub(super) fn param_of<'a>(
+        &'a self,
+        owner: &'a str,
+        class: &'a str,
+    ) -> impl Fn(usize) -> Option<usize> + 'a {
+        let params = |c: &str| self.class_params.get(c).map_or(&[][..], Vec::as_slice);
+        let from = params(owner);
+        let mut ways = HashMap::new();
+        if owner != class && !from.is_empty() {
+            self.reaches(class, owner, &mut ways);
+        }
+        let between: Vec<&str> = ways.iter().filter(|w| *w.1).map(|w| *w.0).collect();
+        let place = |p: &String| match between.iter().all(|c| params(c).contains(p)) {
+            true => params(class).iter().position(|own| own == p),
+            false => None,
+        };
+        let places: Vec<Option<usize>> = from.iter().map(place).collect();
+        move |at| match owner == class {
+            true => Some(at),
+            false => places.get(at).copied().flatten(),
+        }
+    }
+
+    /// Whether `class` is `owner` or extends it; `ways` gets the answer for each class on the way up.
+    fn reaches<'a>(
+        &'a self,
+        class: &'a str,
+        owner: &str,
+        ways: &mut HashMap<&'a str, bool>,
+    ) -> bool {
+        if class == owner {
+            return true;
+        }
+        if let Some(&known) = ways.get(class) {
+            return known;
+        }
+        ways.insert(class, false); // ends a cycle
+        let mut any = false;
+        for parent in self.class_parents.get(class).into_iter().flatten() {
+            any |= self.reaches(parent, owner, ways);
+        }
+        ways.insert(class, any);
+        any
     }
 
     /// The name PHP's `get_class` gives an instance of `name`, whose own segment PHP spells `leaf`.
@@ -274,6 +370,7 @@ impl Transpiler {
     /// Whether any value the program can compare holds a decimal the helper has to be told about.
     pub(super) fn eq_knows_decimals(&self) -> bool {
         self.gates.uses_eq_shapes
+            || !self.equal_held.is_empty()
             || self
                 .eq_fields
                 .values()
@@ -283,6 +380,21 @@ impl Transpiler {
 }
 
 impl EqShape {
+    /// The same with each type parameter at the place `to` gives it; one without a place holds no decimal
+    /// (the checker refuses the program where it may: DEC-913).
+    fn renumbered(&self, to: &dyn Fn(usize) -> Option<usize>) -> EqShape {
+        let all = |xs: &[EqShape]| xs.iter().map(|x| x.renumbered(to)).collect();
+        EqShape {
+            dec: self.dec,
+            param: self.param.and_then(to),
+            elem: self.elem.as_ref().map(|e| Box::new(e.renumbered(to))),
+            tuple: all(&self.tuple),
+            args: all(&self.args),
+            of: self.of.clone(),
+            beside: self.beside,
+        }
+    }
+
     pub(super) fn has_decimal(&self) -> bool {
         self.dec
             || self.elem.as_ref().is_some_and(|e| e.has_decimal())

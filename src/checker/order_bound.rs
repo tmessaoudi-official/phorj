@@ -12,6 +12,7 @@
 //! PHP carries a `decimal` as a string, so there a value does not say how it compares. The checker
 //! knows, and records it per site ([`OrderFacts`]) for `order_witness` to thread into the PHP program.
 
+use super::dropped_params::bound_hint;
 use super::*;
 use crate::native::bounds::ORDERED;
 use std::collections::HashSet;
@@ -160,10 +161,11 @@ impl Checker {
     pub(super) fn unordered_part(&self, ty: &Ty) -> Option<Ty> {
         match ty {
             Ty::Int | Ty::Float | Ty::String | Ty::Bool | Ty::Decimal | Ty::Bytes => None,
-            Ty::Error | Ty::Never | Ty::Unknown => None,
+            Ty::Error | Ty::Never => None,
             Ty::Tuple(parts, _) => parts.iter().find_map(|p| self.unordered_part(p)),
             Ty::Param(p) if self.param_is_ordered(p) => None,
             Ty::Param(_)
+            | Ty::Unknown
             | Ty::Html
             | Ty::Attr
             | Ty::Void
@@ -194,9 +196,10 @@ impl Checker {
 
     fn unordered_hint(&self, bad: &Ty, native: bool) -> String {
         match bad {
-            Ty::Param(p) => format!(
-                "say so in its bound: `<{p}: Ordered>`, with `import Core.Bound.Ordered;`"
-            ),
+            Ty::Param(p) => bound_hint(p, "Ordered"),
+            Ty::Unknown => "the test for a generic class says nothing of its type arguments: keep the \
+                 value under its full type, as in `Box<int>`"
+                .into(),
             Ty::Optional(_) => {
                 "`null` has no place in an order: drop the nulls first, or say where they go with a \
                  `List.sortWith` comparison"

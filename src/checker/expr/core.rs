@@ -51,6 +51,7 @@ impl Checker {
             self.check_set_element(&ty, Self::expr_span(expr));
             self.check_map_key(&ty, Self::expr_span(expr));
         }
+        self.note_lossy(&ty);
         self.depth -= 1;
         ty
     }

@@ -1,6 +1,7 @@
 //! Call checking — `parent.m(…)`, `parent(A).m(…)` and `parent.constructor(…)`.
 
 use super::*;
+use crate::checker::dropped_params::{drop_in, drop_in_sig, dropped_in};
 
 impl Checker {
     /// Check a `parent`/super dispatch call (M-RT super/parent). Validates the context (an instance
@@ -129,7 +130,7 @@ impl Checker {
             .find_map(|(c, n)| self.classes.get(c)?.method_vis.get(n).cloned());
         // Type against the resolved method's signature (the declaring class declares `m`); the argument
         // types choose among an overloaded one's.
-        let Some(sigs) = self
+        let Some(mut sigs) = self
             .classes
             .get(&decl)
             .and_then(|c| c.methods.get(&m))
@@ -140,6 +141,10 @@ impl Checker {
                 format!("internal: resolved parent method `{decl}.{m}` has no signature"),
             );
         };
+        let both = self.kept_params(&lexical, &decl);
+        for sig in &mut sigs {
+            drop_in_sig(sig, &both);
+        }
         if sigs.len() < 2 {
             self.enforce_member_vis(v.clone(), method, span, false);
         }
@@ -153,25 +158,31 @@ impl Checker {
         // A generic parent method (never one of several: `E-OVERLOAD-GENERIC`) binds its parameters here,
         // as at an ordinary call; without that only a type parameter of the same NAME passed, whatever
         // its bound.
-        let mut theta = HashMap::new();
-        let fits = |s: &FnSig, theta: &mut HashMap<String, Ty>| {
+        // One of the parent's that this class declares too is settled by the instance (DEC-914).
+        let both = both.into_iter();
+        let mut theta = both.map(|p| (p.clone(), Ty::Param(p))).collect();
+        let fits = |this: &Self, s: &FnSig, theta: &mut HashMap<String, Ty>| {
             s.params.len() == arg_tys.len()
                 && s.params
                     .iter()
                     .zip(&arg_tys)
-                    .all(|(p, a)| self.unify(p, a, theta))
+                    .all(|(p, a)| this.unify(p, a, theta))
                 && s.params
                     .iter()
                     .zip(&arg_tys)
-                    .all(|(p, a)| self.fits_final(p, a, theta))
+                    .all(|(p, a)| this.fits_final(p, a, theta))
         };
         let picked = match &sigs[..] {
-            [one] if !one.type_params.is_empty() && fits(one, &mut theta) => Some(0),
+            [one] if !one.type_params.is_empty() && fits(self, one, &mut theta) => Some(0),
             _ => self.pick_at_call(method, &sets, &arg_tys, none, span),
         };
         let Some(i) = picked else {
             return Ty::Error;
         };
+        // What this class cannot name is bound by each call too (DEC-882); `pick_at_call` saw that it fits.
+        if sigs[i].params.iter().any(|p| dropped_in(p).is_some()) {
+            fits(self, &sigs[i], &mut theta);
+        }
         let sig = &sigs[i];
         for ((arg, param), at) in args.iter().zip(&sig.params).zip(&arg_tys) {
             self.record_void_callback(arg, param, at);
@@ -296,10 +307,14 @@ impl Checker {
             .get(&target)
             .map(|i| i.ctor.clone())
             .unwrap_or_default();
+        let kept = self.kept_params(lexical, &target);
+        let known = |p: &str| kept.iter().any(|k| k == p);
+        let parent_ctor: Vec<Ty> = parent_ctor.iter().map(|t| drop_in(t, &known)).collect();
         self.check_args(&target, &parent_ctor, args, span);
         self.reified_operands.heirs.forwards.insert(span.start);
         self.record_parent_call(&target, "", &HashMap::new(), span);
-        self.record_ancestors(&target, &HashMap::new(), span);
+        self.note_receiver(&target, span);
+        self.record_above(&target, lexical, &HashMap::new(), span);
         Ty::Empty
     }
 }

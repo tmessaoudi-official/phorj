@@ -221,7 +221,10 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              declaration.\n\n\
              An interface that extends another follows the same rule: a method it declares again keeps\n\
              the parent's parameter and return types, and two parents may not give one name two\n\
-             signatures.\n"
+             signatures. Where it extends a generic one without declaring its type parameter\n\
+             (`interface Some extends Put {}`), nobody below can name that type: messages call it\n\
+             `parent's T`. Declare it in between, `interface Some<T> extends Put {}`. A method that\n\
+             takes any type (`function put<U>(U x)`) answers it, when it asks no bound.\n"
         }
         "E-IFACE-VIS" => {
             "E-IFACE-VIS — a class implements an interface method with reduced visibility.\n\n\
@@ -314,7 +317,9 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              collision there are no `use`/`rename`/`exclude` clauses — PHP has no `insteadof` for\n\
              properties. Resolve it by redeclaring the field in C (or renaming it in a parent). A\n\
              diamond where both arms reach the *same* declaring field auto-merges and is never a\n\
-             conflict. Static fields and property hooks follow the same rule.\n"
+             conflict, unless one arm no longer declares the type parameter the field's type names:\n\
+             each arm then has a type of its own for it. Static fields and property hooks follow the\n\
+             same rule.\n"
         }
         "E-ABSTRACT-INSTANTIATE" => {
             "E-ABSTRACT-INSTANTIATE — an abstract class cannot be instantiated.\n\n\

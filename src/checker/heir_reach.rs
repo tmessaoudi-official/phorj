@@ -117,8 +117,17 @@ pub(super) struct Reach {
     sites: HashMap<usize, HashSet<String>>,
     classes: HashSet<String>,
     /// A body that needs the answer for a type parameter of its class: the parameter, the body's name,
-    /// and the callee's parameter it is needed for, if a call only passes it on.
-    pub(super) needs: Vec<(CarryId, String, Option<CarryId>)>,
+    /// and what it is needed for.
+    pub(super) needs: Vec<(CarryId, String, Use)>,
+}
+
+/// What a body needs the answer for a type parameter for.
+pub(super) enum Use {
+    Read,
+    /// To tell a generic function or a class it makes an instance of.
+    Callee(CarryId),
+    /// To tell the code of a parent.
+    Parent(CarryId),
 }
 
 /// Writes down what one body mentions.

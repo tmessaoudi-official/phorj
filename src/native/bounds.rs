@@ -10,6 +10,9 @@ pub const MAP_KEY: &str = "Core.Bound.Key of a map";
 /// Asks nothing: it names the parameter whose values this native reads out of a map's keys
 /// (`checker::key_carry`).
 pub const KEY_READ: &str = "Core.Bound.Key read";
+/// Asks nothing: it names the parameter whose values this native compares for equality
+/// (`checker::equal`).
+pub const EQUATED: &str = "Core.Bound.Equal read";
 
 /// The bounds of `module.name`'s type parameters (named as in its registry row); empty for most.
 pub fn type_bounds(module: &str, name: &str) -> &'static [(&'static str, &'static str)] {
@@ -21,6 +24,11 @@ pub fn type_bounds(module: &str, name: &str) -> &'static [(&'static str, &'stati
         ("Core.Set", "of" | "add") => &[("T", SET_ELEMENT)],
         ("Core.Map", "set") => &[("K", MAP_KEY)],
         ("Core.Map", "keys" | "entries") => &[("K", KEY_READ)],
+        (
+            "Core.List",
+            "contains" | "indexOf" | "lastIndexOf" | "unique" | "difference" | "intersection",
+        ) => &[("T", EQUATED)],
+        ("Core.Map", "containsValue") => &[("V", EQUATED)],
         _ => &[],
     }
 }
@@ -47,7 +55,7 @@ mod tests {
             }
         }
         assert_eq!(
-            seen, 13,
+            seen, 20,
             "a bounded native left the registry or was renamed"
         );
     }

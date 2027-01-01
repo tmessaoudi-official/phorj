@@ -3,6 +3,11 @@
 mod display;
 mod parts;
 
+/// Ends the name of a type parameter the checker renamed, which no program can write; not printed.
+pub const OWN_MARK: char = '\'';
+/// Ends the name of a type parameter of a parent that the class says nothing of.
+pub const DROPPED_MARK: char = '^';
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ty {
     Int,

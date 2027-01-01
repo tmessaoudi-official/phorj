@@ -7,7 +7,7 @@
 //! `__phorj_debug_fields` has the shapes of the declared fields of each class and enum variant.
 
 use super::*;
-use crate::checker::{interface_names, DumpShape};
+use crate::checker::DumpShape;
 
 const HELPER: &str = r#"function __phorj_debug_quote($s) {
     return '"' . strtr($s, ["\\" => '\\\\', '"' => '\\"', "\n" => '\\n', "\r" => '\\r', "\t" => '\\t']) . '"';
@@ -30,16 +30,6 @@ function __phorj_debug_wrap($open, $close, $parts, $indent) {
     $pad = str_repeat('    ', $indent + 1); $end = str_repeat('    ', $indent);
     $body = array_map(function ($p) use ($pad) { return $pad . $p; }, $parts);
     return $open . "\n" . implode("\n", $body) . "\n" . $end . $close;
-}
-function __phorj_debug_shape($s, ...$args) {
-    return is_string($s) ? __phorj_debug_bind(json_decode($s, true, 0x7fffffff), array_map(fn($a) => __phorj_debug_shape($a), $args)) : $s;
-}
-function __phorj_debug_bind($s, $args) {
-    if (!is_array($s)) { return $s; }
-    if (isset($s['p'])) { return $args[$s['p']] ?? 0; }
-    if (is_array($s['m'] ?? 0)) { $s['m'] = $args[$s['m']['p']]['k'] ?? '?'; }
-    foreach ($s as $x => $v) { $s[$x] = __phorj_debug_bind($v, $args); }
-    return $s;
 }
 function __phorj_debug_render($v, $indent = 0, $seen = [], $s = 0) {
     if ($v === null) { return 'null'; }
@@ -95,10 +85,12 @@ const TWO_PRIVATE: (&str, &str) = (
         ksort($shown, SORT_STRING); $vars = $shown;\n",
 );
 
-/// The shape of each field that has one, for `field_rows`.
-pub(super) fn dump_fields(program: &Program) -> eq_shape::FieldTable<DumpShape> {
-    let interfaces = interface_names(program);
-    let shape = |ty: &Type| DumpShape::of_type(ty, &interfaces);
+/// The shape of each field that has one, for `field_rows`; `silent` as in `DumpFacts`.
+pub(super) fn dump_fields(
+    program: &Program,
+    silent: &HashSet<String>,
+) -> eq_shape::FieldTable<DumpShape> {
+    let shape = |ty: &Type| DumpShape::of_type(ty, silent);
     eq_shape::field_table(program, shape, |s| s.php() != "0")
 }
 
@@ -120,41 +112,7 @@ impl Transpiler {
         if !reified.dumps.on {
             return;
         }
-        let names = |ids: &[crate::checker::CarryId]| ids.iter().map(|(_, p)| p.clone()).collect();
-        let classes = reified.keys.classes.iter();
-        self.class_params = classes.map(|(c, ids)| (c.clone(), names(ids))).collect();
-        for item in &program.items {
-            let Item::Class(c) = item else { continue };
-            let held: Vec<String> = c
-                .members
-                .iter()
-                .filter_map(|m| match m {
-                    ClassMember::Field { name, .. } => {
-                        name.strip_prefix(crate::checker::DUMP_PREFIX)
-                    }
-                    _ => None,
-                })
-                .map(str::to_string)
-                .collect();
-            if !held.is_empty() {
-                self.dump_held.insert(c.name.clone(), held);
-            }
-        }
-    }
-
-    /// The body of `__phorj_debug_held`: the type parameters each instance keeps the shape of, by index.
-    fn held_rows(&self) -> String {
-        let rows = self.dump_held.iter().map(|(class, held)| {
-            let params = self.class_params.get(class).into_iter().flatten();
-            let cols: Vec<String> = params
-                .enumerate()
-                .filter(|(_, p)| held.contains(p))
-                .map(|(at, p)| format!("{at} => '{p}'"))
-                .collect();
-            let class = self.runtime_class(class, names::php_class_decl(class));
-            format!("'{class}' => [{}]", cols.join(", "))
-        });
-        rows.collect::<Vec<_>>().join(", ")
+        self.dump_held = equal_told::kept_params(program, crate::checker::DUMP_PREFIX);
     }
 
     /// Whether the entry package has a class of its own called `RoundingMode`.
@@ -192,19 +150,9 @@ impl Transpiler {
             rows.join(", ")
         ));
         let fields = self.field_rows(&self.dump_fields, |s, owner, class| {
-            // A parent's type parameter is the one of its name here (`checker/heir_bounds.rs`).
-            let none = Vec::new();
-            let params = |c: &str| self.class_params.get(c).unwrap_or(&none);
-            let to = |at: usize| match owner == class {
-                true => Some(at),
-                false => {
-                    let name = params(owner).get(at)?;
-                    params(class).iter().position(|p| p == name)
-                }
-            };
-            s.renumbered(&to).php()
+            s.renumbered(&self.param_of(owner, class)).php()
         });
-        let held = self.held_rows();
+        let held = self.kept_rows(&self.dump_held);
         self.line(&format!(
             "function __phorj_debug_held() {{ static $h = [{held}]; return $h; }}"
         ));

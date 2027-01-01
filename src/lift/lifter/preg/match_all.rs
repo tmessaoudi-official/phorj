@@ -22,6 +22,7 @@
 use super::captures::method;
 use super::*;
 use crate::ext::regex::engine::{compiled, Engine};
+use crate::lift::lifter::project_names::core_call;
 use std::collections::HashMap;
 
 /// The lambda parameter of a column read: a name a PHP function of the same file will not take
@@ -350,14 +351,12 @@ pub(super) fn owns(e: &php::PhpExpr) -> bool {
 pub(super) fn lift(e: &php::PhpExpr) -> Result<Expr, String> {
     match e {
         php::PhpExpr::Var(n) => match n.strip_prefix(MARK) {
-            Some(var) => {
-                record_native_module("Core.List");
-                Ok(method(
-                    Expr::Ident(var.to_string(), SP),
-                    "length",
-                    Vec::new(),
-                ))
-            }
+            Some(var) => Ok(core_call(
+                "Core.List",
+                Expr::Ident(var.to_string(), SP),
+                "length",
+                Vec::new(),
+            )),
             None => Err(format!(
                 "lift: `${n}` holds `preg_match_all` matches — only `${n}[<literal>]` (a column of \
                  every match's group) reads it"
@@ -451,7 +450,6 @@ fn column(var: &str, index: &php::PhpExpr) -> Result<Expr, String> {
     } else {
         (text, Some(named("string")))
     };
-    record_native_module("Core.List");
     let lambda = Expr::Lambda {
         params: vec![crate::ast::Param {
             ty: named("RegexMatch"),
@@ -465,7 +463,8 @@ fn column(var: &str, index: &php::PhpExpr) -> Result<Expr, String> {
         body: crate::ast::LambdaBody::Expr(Box::new(body)),
         span: SP,
     };
-    Ok(method(
+    Ok(core_call(
+        "Core.List",
         Expr::Ident(var.to_string(), SP),
         "map",
         vec![lambda],

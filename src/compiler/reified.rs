@@ -5,6 +5,7 @@
 //! initializer (TRY-UNWRAP-OPERAND).
 
 use super::*;
+use std::collections::HashSet;
 
 /// The compile-type view of [`crate::checker::Reified`]; empty on the plain `compile` path.
 #[derive(Default)]
@@ -12,6 +13,8 @@ pub(in crate::compiler) struct ReifiedCty {
     operands: HashMap<usize, CTy>,
     binds: HashMap<usize, (String, CTy)>,
     propagates: HashMap<usize, CTy>,
+    /// See [`crate::checker::Reified::int_arms`].
+    pub(in crate::compiler) int_arms: HashSet<usize>,
 }
 
 impl ReifiedCty {
@@ -35,6 +38,7 @@ impl ReifiedCty {
                 .iter()
                 .filter_map(|(&span, ty)| Some((span, known(ty)?)))
                 .collect(),
+            int_arms: r.int_arms.clone(),
         }
     }
 

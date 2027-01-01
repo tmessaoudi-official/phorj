@@ -63,6 +63,7 @@ pub fn thread_key_witnesses<'a>(
         heir_facts: heirs,
         own: facts,
         held: Vec::new(),
+        by_class: false,
     };
     if sites.idle() {
         return Ok(program);

@@ -55,7 +55,12 @@ impl Needs {
 
     /// The parameters a read depends on.
     pub(super) fn reached(&self, own: &KeyFacts) -> HashSet<CarryId> {
-        spread(self.read.clone(), own, |id| {
+        self.asked(own, 0)
+    }
+
+    /// The same without the first `held` of them.
+    pub(super) fn asked(&self, own: &KeyFacts, held: usize) -> HashSet<CarryId> {
+        spread(self.read[held..].to_vec(), own, |id| {
             self.from.get(id).cloned().unwrap_or_default()
         })
     }

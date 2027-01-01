@@ -116,7 +116,7 @@ impl Transpiler {
         } = &**callee
         else {
             // The call of a free function inside the null test it was written as.
-            let php = self.emit_call(callee, args)?;
+            let php = self.emit_call(callee, args, *span)?;
             return Ok(Some(format!("[{php}, {}][1]", self.empty_php())));
         };
         let receiver = self.emit_receiver(object)?;
@@ -129,7 +129,7 @@ impl Transpiler {
             sep: *sep,
             span: *at,
         };
-        let php = self.emit_call(&callee, args)?;
+        let php = self.emit_call(&callee, args, *span)?;
         let empty = self.empty_php();
         Ok(Some(format!(
             "((${held} = {receiver}) === null ? null : [{php}, {empty}][1])"

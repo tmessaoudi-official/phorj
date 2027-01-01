@@ -78,7 +78,9 @@ pub(super) const HELPER_BUCKETS: &[(&str, u8)] = &[
     ("__phorj_hash_pbkdf2", 1),
     ("__phorj_eq_bind", 1),
     ("__phorj_eq_fields", 1),
+    ("__phorj_eq_held", 1),
     ("__phorj_eq_places", 1),
+    ("__phorj_eq_text", 1),
     // The fields a Phorj class declares: PHP's array cast of an error object also yields the base
     // exception's own private state (trace with call arguments, file, line). Bucket 1.
     ("__phorj_error_with", 1),

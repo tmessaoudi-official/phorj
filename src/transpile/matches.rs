@@ -364,19 +364,22 @@ impl Transpiler {
             // interpreter's exact value match so the branch taken is byte-identical.
             Pattern::Int(n, _) => (vec![format!("{subj} === {n}")], Vec::new()),
             Pattern::Float(x, _) => (vec![format!("{subj} === {x:?}")], Vec::new()),
-            // A decimal pattern is scale-insensitive numeric equality (`1.5d` matches `1.50d`). A
-            // decimal value is a PHP string; PHP's LOOSE `==` on two numeric strings compares them
-            // numerically (`"1.5" == "1.50"` is true), exactly mirroring the `eq_val` decimal arm the
-            // interpreter/VM use — so `==` (not `===`) is the byte-identity-correct test here.
+            // A decimal pattern is numeric equality, as `==` is: `1.5d` matches `1.50d` and the int of its
+            // value. PHP's own `==` reads both as floats, and takes `true` for any of them.
             Pattern::Decimal {
                 unscaled, scale, ..
-            } => (
-                vec![format!(
-                    "{subj} == \"{}\"",
-                    crate::value::fmt_decimal(*unscaled, *scale)
-                )],
-                Vec::new(),
-            ),
+            } => {
+                self.gates.uses_dec_cmp = true;
+                let bs = if self.namespaced { "\\" } else { "" };
+                let lit = crate::value::fmt_decimal(*unscaled, *scale);
+                let test = match subj_kind {
+                    OpKind::Decimal => format!("{bs}__phorj_dec_cmp({subj}, \"{lit}\") === 0"),
+                    _ => format!(
+                        "(is_string({subj}) || is_int({subj})) && {bs}__phorj_dec_cmp((string){subj}, \"{lit}\") === 0"
+                    ),
+                };
+                (vec![test], Vec::new())
+            }
             Pattern::Str(s, _) => (
                 vec![format!("{subj} === \"{}\"", php_escape(s))],
                 Vec::new(),

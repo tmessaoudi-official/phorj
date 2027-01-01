@@ -3,10 +3,11 @@
 //! walks the classes and their ancestors, this one decides whether one pair of overload sets fits.
 
 use super::*;
+use crate::checker::dropped_params::unnamed;
 
 impl Checker {
-    /// Checks `child` (the overriding overload set) against `parent` (the overridden one, declared on
-    /// `anc`); returns whether the pair is clean. One non-generic signature on each side keeps the
+    /// Checks `child` (the overriding overload set, of `class`) against `parent` (the overridden one, declared
+    /// on `anc`); returns whether the pair is clean. One non-generic signature on each side keeps the
     /// specific DEC-251(a) diagnostics (return, arity, each parameter); an overloaded or generic pair
     /// requires each parent overload to be answered by some child overload ([`Self::sig_answers`])
     /// that returns what the parent promises ([`Self::ret_fits`]).
@@ -14,7 +15,7 @@ impl Checker {
         &mut self,
         name: &str,
         span: Span,
-        anc: &str,
+        (class, anc): (&str, &str),
         child: &[FnSig],
         parent: &[FnSig],
     ) -> bool {
@@ -46,6 +47,19 @@ impl Checker {
         if !self.check_override_throws(name, span, anc, child, parent) {
             return false;
         }
+        for p in parent {
+            let answering = child.iter().filter(|c| self.sig_answers(c, p));
+            let answering: Vec<&FnSig> = answering.collect();
+            if !answering.is_empty() {
+                // The body it runs is told nothing of what such a call passes.
+                self.note_loose(anc, name, p.params.iter());
+            }
+            for c in answering {
+                if !self.check_taken_bounds(name, span, (class, anc), c, p) {
+                    return false;
+                }
+            }
+        }
         if let ([cs], [ps]) = (child, parent) {
             if cs.type_params.is_empty() && ps.type_params.is_empty() {
                 return self.check_simple_override(name, span, anc, cs, ps);
@@ -72,9 +86,9 @@ impl Checker {
                          not assignable to the overridden return type `{pr}`"
                     ),
                     "E-OVERRIDE-SIG",
-                    Some(format!(
-                        "make `{name}`'s return type `{pr}` or a subtype of it"
-                    )),
+                    Some(unnamed(anc, std::slice::from_ref(pr)).unwrap_or_else(|| {
+                        format!("make `{name}`'s return type `{pr}` or a subtype of it")
+                    })),
                 );
                 continue;
             }
@@ -113,10 +127,10 @@ impl Checker {
                     p.params.len()
                 ),
                 "E-OVERRIDE-SIG",
-                Some(format!(
-                    "add an overload `{name}({})` (or wider parameter types)",
-                    shown.join(", ")
-                )),
+                Some(unnamed(anc, &p.params).unwrap_or_else(|| {
+                    let shown = shown.join(", ");
+                    format!("add an overload `{name}({shown})` (or wider parameter types)")
+                })),
             );
         }
         clean
@@ -201,6 +215,14 @@ impl Checker {
                 .cloned()
                 .zip(p.type_params.iter().map(|t| Ty::Param(t.clone())))
                 .collect()
+        } else if dropped_params::dropped_in(&p.ret).is_some() {
+            // No signature here can name that type: one that takes any stands for it where it is given it.
+            let mut map = HashMap::new();
+            let mut each = c.params.iter().zip(&p.params);
+            match each.all(|(cp, pp)| self.unify(cp, pp, &mut map)) {
+                true => map,
+                false => HashMap::new(),
+            }
         } else {
             HashMap::new()
         };
@@ -232,9 +254,9 @@ impl Checker {
                      not assignable to the overridden return type `{parent_ret}`"
                 ),
                 "E-OVERRIDE-SIG",
-                Some(format!(
-                    "make `{name}`'s return type `{parent_ret}` or a subtype of it"
-                )),
+                Some(unnamed(anc, std::slice::from_ref(parent_ret)).unwrap_or_else(|| {
+                    format!("make `{name}`'s return type `{parent_ret}` or a subtype of it")
+                })),
             );
         }
         // OVERRIDE-ARITY-UNCHECKED: a call through the ancestor passes exactly its arity (defaults
@@ -279,10 +301,12 @@ impl Checker {
                         i + 1
                     ),
                     "E-OVERRIDE-SIG",
-                    Some(format!(
-                        "make parameter {}'s type `{pp}` or a supertype of it",
-                        i + 1
-                    )),
+                    Some(unnamed(anc, std::slice::from_ref(pp)).unwrap_or_else(|| {
+                        format!(
+                            "make parameter {}'s type `{pp}` or a supertype of it",
+                            i + 1
+                        )
+                    })),
                 );
             }
         }

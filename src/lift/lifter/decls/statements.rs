@@ -269,6 +269,7 @@ impl Lifter {
             php::PhpExpr::Destructure { binders, value } => {
                 for b in binders {
                     declared.insert(b.clone());
+                    super::super::shapes::forget_coll(b);
                 }
                 Ok(Stmt::Destructure {
                     pat: crate::ast::DestructurePat::Tuple {
@@ -478,6 +479,7 @@ pub(in crate::lift::lifter) fn text_of(e: &php::PhpExpr) -> Result<Expr, String>
 /// follow, and kept on the declaration unless the initializer already spells it (`new List<T>()`
 /// for an empty literal). Every other local stays `var` (DEC-166: nothing is inferred).
 fn declare_local_type(name: &str, value: &php::PhpExpr) -> Result<Type, String> {
+    super::super::shapes::forget_coll(name);
     match value {
         php::PhpExpr::EmptyColl(ty) => {
             super::super::shapes::declare_local_shape(name, &lift_type(ty)?);

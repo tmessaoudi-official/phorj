@@ -33,5 +33,6 @@ pub(super) fn lift_callable_ref(name: &str) -> Result<Expr, String> {
              needs a docblock type a closure cannot carry, so write a `foreach` there"
         ));
     }
+    super::project_names::refuse_enum_method(name)?;
     Ok(Expr::Ident(name.to_string(), SP))
 }

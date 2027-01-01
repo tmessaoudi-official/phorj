@@ -1,5 +1,6 @@
 //! Method-call dispatch — the `Ty::Intersection` receiver arm of `check_method_call`.
 
+use super::overloads::CalleeParams;
 use super::*;
 
 impl Checker {
@@ -85,8 +86,11 @@ impl Checker {
             Some(applied) => self.check_method_sigs(
                 name,
                 &applied,
-                &found_tps,
-                &found_bounds,
+                CalleeParams {
+                    names: &found_tps,
+                    bounds: &found_bounds,
+                    ..CalleeParams::default()
+                },
                 fill_callee,
                 args,
                 tf,

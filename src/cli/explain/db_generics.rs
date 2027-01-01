@@ -234,7 +234,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              - when the parent overloads the name, the override answers every one of its overloads,\n\
                because a class that declares the name replaces the whole inherited overload set;\n\
              - a generic parameter keeps its shape (`m<U>(List<U>)` does not override `m<T>(T)`)\n\
-               and asks no bound the overridden method does not ask;\n\
+               and asks no bound the overridden method does not ask; nor does the class a method is\n\
+               taken from with `use A.m;`;\n\
              - the same holds for a method a class takes from one parent with `use A.m;` while the\n\
                other parent declares `m` too, and for a trait's methods (an `abstract function`, a\n\
                concrete one the class replaces, or one a `use`/`exclude`/`rename` clause hands to\n\

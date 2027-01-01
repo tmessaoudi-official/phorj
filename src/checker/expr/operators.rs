@@ -140,6 +140,8 @@ impl Checker {
                             "cross-type comparison requires explicit conversion (`{l}` vs `{r}`)"
                         ),
                     );
+                } else if !dec_int {
+                    self.record_equal(&super::calls::fill_wildcards(l, &r), span);
                 }
                 Ty::Bool
             }

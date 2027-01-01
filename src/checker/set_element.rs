@@ -10,6 +10,7 @@
 //! bound `Key` (`<T: Key>`, `import Core.Bound.Key;`, DEC-691): `Set.of`, `Set.add`, `Map.set`,
 //! `List.groupBy`, a map literal and `m[k] = v`.
 
+use super::dropped_params::bound_hint;
 use super::*;
 use crate::native::bounds::{MAP_KEY, SET_ELEMENT};
 
@@ -72,9 +73,7 @@ impl Checker {
 
     fn key_hint(ty: &Ty) -> Option<String> {
         match ty {
-            Ty::Param(p) => Some(format!(
-                "say so in its bound: `<{p}: Key>`, with `import Core.Bound.Key;`"
-            )),
+            Ty::Param(p) => Some(bound_hint(p, "Key")),
             _ => None,
         }
     }
@@ -101,7 +100,7 @@ impl Checker {
         if !native && !(bound == "Key" && self.is_known_bound(bound)) {
             return false;
         }
-        if self.is_key(ty) || matches!(ty, Ty::Never | Ty::Unknown) {
+        if self.is_key(ty) || matches!(ty, Ty::Never) {
             return true;
         }
         if !native {

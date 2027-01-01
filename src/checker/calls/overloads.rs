@@ -1,6 +1,43 @@
 //! Call checking — overload sets, method signatures, generic unification.
 
 use super::*;
+use std::borrow::Cow;
+
+/// The type parameters a callee's signature names.
+#[derive(Clone, Copy, Default)]
+pub(in crate::checker) struct CalleeParams<'a> {
+    /// Those it declares itself, in order.
+    pub(in crate::checker) names: &'a [String],
+    pub(in crate::checker) bounds: &'a [(String, String)],
+    /// Those of the code around the call, which no argument binds: the receiver's type arguments brought them in.
+    pub(in crate::checker) settled: &'a [String],
+}
+
+/// The type parameters the receiver's type arguments name.
+pub(in crate::checker) fn settled(theta: &HashMap<String, Ty>) -> Vec<String> {
+    let found = std::cell::RefCell::new(Vec::new());
+    for ty in theta.values() {
+        ty.any(&|t| {
+            if let Ty::Param(p) = t {
+                let mut found = found.borrow_mut();
+                if !found.contains(p) {
+                    found.push(p.clone());
+                }
+            }
+            false
+        });
+    }
+    found.into_inner()
+}
+
+/// What a method's own type parameter `p` is called in its signature as the receiver sees it: another name
+/// where the code around has a `p` too. [`Ty`] prints it as written.
+pub(in crate::checker) fn own_name<'a>(p: &'a str, settled: &[String]) -> Cow<'a, str> {
+    match settled.iter().any(|s| s == p) {
+        true => Cow::Owned(format!("{p}{}", crate::types::OWN_MARK)),
+        false => Cow::Borrowed(p),
+    }
+}
 
 impl Checker {
     /// Resolve a multi-overload free-function call (M-RT): the arguments' types choose one overload
@@ -40,8 +77,7 @@ impl Checker {
         &mut self,
         name: &str,
         applied: &[MethodSig],
-        type_params: &[String],
-        bounds: &[(String, String)],
+        params_of: CalleeParams<'_>,
         callee: Option<&crate::ast::Expr>,
         args: &[crate::ast::Expr],
         tf: &[Ty],
@@ -55,6 +91,10 @@ impl Checker {
         if let [sig] = applied {
             self.enforce_member_vis(sig.vis.clone(), name, span, false);
             self.choose_method(name, sig, 1, span);
+            let params_of = CalleeParams {
+                settled: &sig.settled,
+                ..params_of
+            };
             let MethodSig {
                 params,
                 ret,
@@ -100,16 +140,8 @@ impl Checker {
                     };
                     let mut full: Vec<crate::ast::Expr> = args.to_vec();
                     full.extend(fill.iter().cloned());
-                    let ret_ty = self.check_generic_call(
-                        name,
-                        type_params,
-                        params,
-                        ret,
-                        bounds,
-                        tf,
-                        &full,
-                        span,
-                    );
+                    let ret_ty =
+                        self.check_generic_call(name, params_of, params, ret, tf, &full, span);
                     match callee {
                         Some(c) => {
                             self.pending_fill = Some(fill);
@@ -126,7 +158,7 @@ impl Checker {
                     }
                     return ret_ty;
                 }
-                self.check_generic_call(name, type_params, params, ret, bounds, tf, args, span)
+                self.check_generic_call(name, params_of, params, ret, tf, args, span)
             } else {
                 self.reject_turbofish(tf, name, span);
                 // DEC-297: a named/positional-mixed METHOD call is front-normalized to positional
@@ -251,10 +283,9 @@ impl Checker {
     pub(in crate::checker) fn check_generic_call(
         &mut self,
         name: &str,
-        type_params: &[String],
+        params_of: CalleeParams<'_>,
         params: &[Ty],
         ret: &Ty,
-        bounds: &[(String, String)],
         turbofish: &[Ty],
         args: &[crate::ast::Expr],
         span: Span,
@@ -273,7 +304,14 @@ impl Checker {
             }
             return Ty::Error;
         }
-        let mut theta: HashMap<String, Ty> = HashMap::new();
+        let CalleeParams {
+            names: type_params,
+            bounds,
+            settled,
+        } = params_of;
+        // What the receiver settled no argument binds: `this.put(1.5d)` in `Cell<T>` gives no `T` (DEC-914).
+        let same = |p: &String| (p.clone(), Ty::Param(p.clone()));
+        let mut theta: HashMap<String, Ty> = settled.iter().map(same).collect();
         // DEC-208 slice A: an explicit turbofish pre-seeds the substitution. Its arity must equal the
         // callee's declared type-parameter count (`E-TYPE-ARG-COUNT`); each `type_params[i]` binds to
         // `turbofish[i]`, and the unify loop below then verifies every value argument AGREES with the
@@ -296,7 +334,7 @@ impl Checker {
                 );
             } else {
                 for (p, t) in type_params.iter().zip(turbofish) {
-                    theta.insert(p.clone(), t.clone());
+                    theta.insert(own_name(p, settled).into_owned(), t.clone());
                 }
             }
         }
@@ -322,9 +360,17 @@ impl Checker {
         if !ok {
             return Ty::Error;
         }
+        let ret = apply_subst(ret, &theta);
+        // The bounds name the callee's type parameters as it declares them.
+        for p in type_params.iter().filter(|p| settled.contains(p)) {
+            match theta.remove(&*own_name(p, settled)) {
+                Some(is) => theta.insert(p.clone(), is),
+                None => theta.remove(p),
+            };
+        }
         self.enforce_bounds(bounds, &theta, span);
         self.record_order_call(bounds, &theta, span);
-        apply_subst(ret, &theta)
+        ret
     }
 
     /// A generic class or enum construction: check the type arguments it ends with (after inference
@@ -362,6 +408,7 @@ impl Checker {
         for (p, iface) in bounds {
             let iface = heir_bounds::written(iface);
             if let Some(concrete) = theta.get(p) {
+                let p = dropped_params::declared_name(p);
                 if self.enforce_known_bound(p, iface, concrete, span) {
                     continue;
                 }

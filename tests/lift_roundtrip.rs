@@ -960,6 +960,84 @@ function tag(string $var): string {
 $var = tag("hi");
 echo $var;"#,
         ),
+        // A function of the program has the name of what the draft writes for one of PHP's.
+        (
+            "own_function_beside_a_native",
+            r#"<?php
+/** @param list<int> $xs */
+function length(array $xs): int { return -1; }
+/** @param list<int> $xs */
+function f(array $xs): int { return count($xs); }
+function contains(string $h, string $n): bool { return str_contains($h, $n); }
+/** @param list<string> $xs */
+function joinAll(array $xs): string { return implode("-", $xs); }
+function map(int $x): string { return "own"; }
+function upper(string $s): string { return "own"; }
+function repeat(string $s, int $n): string { return "own"; }
+function abs2(int $n): int { return abs($n); }
+function max3(int $a, int $b, int $c): int { return max($a, $b, $c); }
+echo joinAll(["p", "q"]) . f([1, 2, 3]) . "|" . length([1]) . "|";
+echo contains("abc", "b") ? "y" : "n";
+echo contains("abc", "z") ? "y" : "n";
+echo ucwords("a b"), str_repeat("ab", 2), repeat("ab", 2), map(1), upper("a"), abs2(-4);
+foreach (array_map(fn (int $x): int => $x * 2, [1, 2]) as $x) { echo $x; }
+echo max3(1, 5, 2);"#,
+        ),
+        // A function the draft makes of an enum's method.
+        (
+            "enum_method_beside_a_native",
+            r#"<?php
+enum Suit {
+    case A;
+    public static function contains(string $s, string $n): bool { return false; }
+    public static function replace(string $s, string $a, string $b): string { return "own"; }
+}
+echo str_contains("abc", "b") ? "y" : "n";
+echo Suit::contains("abc", "b") ? "y" : "n";
+echo str_replace("b", "x", "abc") . Suit::replace("abc", "b", "x");"#,
+        ),
+        // PHP keeps a list and a map in one type, phorj has `filter` and `map` for each.
+        (
+            "own_filter_beside_the_natives",
+            r#"<?php
+/** @param list<int> $xs
+ * @return list<int> */
+function filter(array $xs): array { return array_filter($xs, fn (int $x): bool => $x > 1); }
+/** @param array<string, int> $m
+ * @return array<string, int> */
+function map(array $m, int $by): array { return array_map(fn (int $x): int => $x + $by, $m); }
+/** @param list<int> $xs
+ * @return list<int> */
+function twice(array $xs): array { return array_map(fn (int $x): int => $x * 2, $xs); }
+foreach (filter([1, 2, 3]) as $x) { echo $x; }
+foreach (twice([1, 2]) as $x) { echo $x; }
+foreach (map(["a" => 1, "b" => 2], 3) as $k => $x) { echo $k, $x; }"#,
+        ),
+        // The module is the one of what the call is made on.
+        (
+            "array_map_over_a_map_alone",
+            r#"<?php
+/** @param array<string, int> $m
+ * @return array<string, int> */
+function up(array $m): array { return array_map(fn (int $x): int => $x + 1, $m); }
+foreach (up(["a" => 1, "b" => 2]) as $k => $x) { echo $k, $x; }"#,
+        ),
+        // A method of a class of the program has that name.
+        (
+            "own_methods_beside_the_natives",
+            r#"<?php
+final class Bag {
+    /** @param list<int> $xs */
+    public function __construct(private array $xs) {}
+    public function length(): int { return count($this->xs) + 10; }
+    public function contains(string $h): bool { return str_contains($h, "b"); }
+    /** @return list<int> */
+    public function filter(): array { return array_filter($this->xs, fn (int $x): bool => $x > 1); }
+}
+$b = new Bag([1, 2, 3]);
+echo $b->length(), $b->contains("abc") ? "y" : "n", count([4, 5]);
+foreach ($b->filter() as $x) { echo $x; }"#,
+        ),
     ];
 
     // Every fixture runs even after one fails, and the failing labels are listed together: a

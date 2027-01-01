@@ -281,11 +281,11 @@ pub(super) fn prim_pat_ty(name: &str) -> Option<Ty> {
 }
 
 /// Whether PHP cannot say if a value of type `ty` is a `string`: `decimal`, `bytes`, `Html` and `Attr`
-/// are PHP strings, and a type parameter may stand for one (DEC-833). Seen through `?` and unions
+/// are PHP strings, and a type parameter may stand for one (DEC-833), like a value nothing says the type of. Seen through `?` and unions
 /// (`(string | decimal)?`, the `T?` a `Map.get` returns: G-1).
 pub(super) fn string_test_unclear(ty: &Ty) -> bool {
     match ty {
-        Ty::Decimal | Ty::Bytes | Ty::Html | Ty::Attr | Ty::Param(_) => true,
+        Ty::Decimal | Ty::Bytes | Ty::Html | Ty::Attr | Ty::Param(_) | Ty::Unknown => true,
         Ty::Optional(inner) => string_test_unclear(inner),
         Ty::Union(members) => members.iter().any(string_test_unclear),
         _ => false,

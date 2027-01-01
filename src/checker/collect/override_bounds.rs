@@ -57,6 +57,50 @@ impl Checker {
         true
     }
 
+    /// Reports `E-OVERRIDE-SIG` when `class` has its method `name`, `child`, from a generic class that asks more of
+    /// its type parameter than a call through `anc`, which knows nothing of the type it passes, is checked for;
+    /// returns whether the pair is clean.
+    pub(super) fn check_taken_bounds(
+        &mut self,
+        name: &str,
+        span: Span,
+        (class, anc): (&str, &str),
+        child: &FnSig,
+        parent: &FnSig,
+    ) -> bool {
+        let asked = self.taken_bounds(class, name, class);
+        let checked = self.taken_bounds(anc, name, class);
+        let asked = asked.iter().find(|(p, b)| {
+            let mut pairs = child.params.iter().zip(&parent.params);
+            !key_carry::is_carried(b)
+                && pairs.any(|(have, want)| match self.given_to(p, have, want) {
+                    Some(Ty::Param(q))
+                        if dropped_params::dropped_in(&Ty::Param(q.clone())).is_some() =>
+                    {
+                        let theirs = checked.iter().filter(|(n, _)| *n == q);
+                        let theirs: Vec<String> = theirs.map(|(_, b)| b.clone()).collect();
+                        !self.bound_is_met_by(b, &theirs)
+                    }
+                    _ => false,
+                })
+        });
+        let Some((p, bound)) = asked else {
+            return true;
+        };
+        let p = dropped_params::declared_name(p);
+        let msg = format!(
+            "method `{name}` overrides `{anc}`'s `{name}` but adds the bound `{p}: {bound}`; a call through `{anc}` \
+             is checked against `{anc}`'s bounds and runs this body"
+        );
+        self.err_coded(
+            span,
+            msg,
+            "E-OVERRIDE-SIG",
+            Some("write the same bound on the type parameters of both classes".into()),
+        );
+        false
+    }
+
     /// Whether every value a call through `parent` puts in `child`'s type parameter `p` meets `bound`.
     fn bound_holds_from(&self, p: &str, bound: &str, child: &FnSig, parent: &FnSig) -> bool {
         let mut theta = HashMap::new();

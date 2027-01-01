@@ -1,6 +1,7 @@
 //! `value instanceof T` / `value is T`: which runtime type tests every leg answers alike.
 
 use super::*;
+use crate::checker::dump_witness::unclear::unclear;
 
 impl Checker {
     /// `value instanceof TypeName` (M-RT S1): a runtime type test that always yields `bool`. The
@@ -72,6 +73,33 @@ impl Checker {
             }
         }
         Ty::Bool
+    }
+
+    /// What the legs must know of the literal pattern `lit` for a value of type `v`.
+    pub(in crate::checker) fn judge_literal(&mut self, v: &Ty, lit: &Ty, span: Span) {
+        match lit {
+            Ty::String | Ty::Decimal => self.refuse_unclear_literal(v, lit, span),
+            Ty::Int if matches!(v, Ty::Union(of) if of.contains(&Ty::Decimal)) => {
+                self.reified_operands.int_arms.insert(span.start);
+            }
+            _ => {}
+        }
+    }
+
+    /// Refuse a text or decimal literal as a pattern for a value that may be either (DEC-913): PHP holds both as a
+    /// string, so `"1.50"` would match `1.50d`.
+    fn refuse_unclear_literal(&mut self, v: &Ty, lit: &Ty, span: Span) {
+        if unclear(v) {
+            self.err_coded(
+                span,
+                format!(
+                    "a `{lit}` literal is ambiguous here: a value of type `{v}` may be text, a `decimal` or \
+                     `bytes`, which are all strings in the generated PHP"
+                ),
+                "E-MATCH-ERASED-AMBIG",
+                Some("split the type, or match on the other members and use `default` for these".into()),
+            );
+        }
     }
 
     /// Refuse a test for `string` on a value PHP may not tell from one (`E-MATCH-ERASED-AMBIG`).

@@ -105,6 +105,9 @@ impl Checker {
             return Props::new();
         }
         path.push(c.name.clone());
+        let params = self.classes.get(&c.name).map(|i| i.type_params.clone());
+        let params = params.unwrap_or_default();
+        let known = |p: &str| params.iter().any(|own| own == p);
         let mut inherited = Props::new();
         for parent in &c.extends {
             let decl = program.items.iter().find_map(|it| match it {
@@ -113,10 +116,11 @@ impl Checker {
             });
             let Some(p) = decl else { continue };
             for (name, props) in self.visible_props(p, program, done, path) {
-                let known = inherited.entry(name).or_default();
-                for q in props {
-                    if !known.iter().any(|k| k.origin == q.origin) {
-                        known.push(q);
+                let met = inherited.entry(name).or_default();
+                for mut q in props {
+                    q.ty = dropped_params::drop_in(&q.ty, &known);
+                    if !met.iter().any(|k| k.origin == q.origin && k.ty == q.ty) {
+                        met.push(q);
                     }
                 }
             }
@@ -137,7 +141,30 @@ impl Checker {
         for (name, props) in &inherited {
             // Fields two parent classes declare themselves are `check_mi_field_conflicts`'s.
             let plain = |p: &Prop| p.kind == Kind::Stored && !p.from_trait;
-            if own.contains_key(name) || props.len() < 2 || props.iter().all(plain) {
+            if own.contains_key(name) || props.len() < 2 {
+                continue;
+            }
+            // One field, of one type: a parent on one way to it does not declare its type parameter.
+            if let Some(q) = props[1..].iter().find(|q| q.origin == props[0].origin) {
+                let types = [&props[0].ty, &q.ty];
+                let p = types.into_iter().find_map(dropped_params::dropped_in);
+                self.err_coded(
+                    c.span,
+                    format!(
+                        "class `{}` inherits `{name}` of `{}` twice, once as `{}` and once as `{}`",
+                        c.name, q.origin, types[0], types[1]
+                    ),
+                    "E-MI-FIELD-CONFLICT",
+                    p.map(|p| {
+                        format!(
+                            "declare `{p}` in each parent of `{}` that has `{name}`",
+                            c.name
+                        )
+                    }),
+                );
+                continue;
+            }
+            if props.iter().all(plain) {
                 continue;
             }
             self.err_coded(
@@ -350,7 +377,7 @@ impl Checker {
             return false;
         }
         let known = p.ty != Ty::Error && q.ty != Ty::Error;
-        if known && !ty_has_param(&p.ty) && !ty_has_param(&q.ty) && p.ty != q.ty {
+        if known && p.ty != q.ty {
             // A property that can only be read may return something narrower.
             let read_only =
                 p.kind == Kind::Hook && q.kind == Kind::Hook && !p.has_set && !q.has_set;
@@ -365,7 +392,12 @@ impl Checker {
                         q.ty
                     ),
                     "E-FIELD-OVERRIDE",
-                    Some(format!("declare it as `{}`, or give it another name", q.ty)),
+                    Some(
+                        dropped_params::unnamed(&q.origin, std::slice::from_ref(&q.ty))
+                            .unwrap_or_else(|| {
+                                format!("declare it as `{}`, or give it another name", q.ty)
+                            }),
+                    ),
                 );
                 return false;
             }

@@ -2,6 +2,7 @@
 //! Invariant 13). `x(args)` on a class-typed receiver resolves against the class's `#[Invoke]`
 //! overload set and records the chosen method for `resolve_invoke_tostring` to rewrite.
 
+use super::overloads::CalleeParams;
 use super::select::Pick;
 use super::*;
 
@@ -145,10 +146,13 @@ impl Checker {
         }
         Some(self.check_generic_call(
             name,
-            &params,
+            CalleeParams {
+                names: &params,
+                bounds: &bounds,
+                settled: &sig.settled,
+            },
             &sig.params,
             &sig.ret,
-            &bounds,
             &[],
             args,
             span,

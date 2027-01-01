@@ -143,6 +143,11 @@ impl Checker {
                             .and_then(|ci| ci.methods.get(mname))
                             .cloned();
                         if let Some(have_sigs) = have_sigs {
+                            let fits = have_sigs.iter().find(|h| Self::one_sig_conforms(h, sig));
+                            if let Some(h) = fits {
+                                let to = (&**iface, &*sig.0);
+                                self.check_loose_bounds(&c.name, mname, h, to, c.span);
+                            }
                             self.check_iface_throws(iface, mname, &have_sigs, &theta, c.span);
                         }
                         match self
@@ -169,6 +174,22 @@ impl Checker {
                                     continue;
                                 }
                                 if !self.sig_conforms(have, sig) {
+                                    let inherited =
+                                        have.iter().flat_map(|h| h.params.iter().chain([&h.ret]));
+                                    let inherited: Vec<Ty> = inherited.cloned().collect();
+                                    let mut types = sig.0.iter().chain([&sig.1]);
+                                    let hint = match types.find_map(dropped_params::dropped_in) {
+                                        Some(p) => format!(
+                                            "`{}` does not declare `{p}`, which its parent writes `{mname}` with: declare it there and on the way down, and give it in `implements`",
+                                            self.dropping_iface(iface, mname).unwrap_or_else(|| iface.clone())
+                                        ),
+                                        None => match inherited.iter().find_map(dropped_params::dropped_in) {
+                                            Some(p) => format!(
+                                                "nothing here can name the `{p}` that `{mname}` was inherited with: declare `{p}` in each class on the way down, and give it in `implements`"
+                                            ),
+                                            None => "the parameter types and return type must match the interface".into(),
+                                        },
+                                    };
                                     self.err_coded(
                                         c.span,
                                         format!(
@@ -176,7 +197,7 @@ impl Checker {
                                             c.name
                                         ),
                                         "E-IFACE-SIG",
-                                        Some("the parameter types and return type must match the interface".into()),
+                                        Some(hint),
                                     );
                                 }
                                 // DEC-251(c) root cause: an interface method is public, so implementing

@@ -1,6 +1,7 @@
 //! Call checking — free-function and named calls, bare-fn imports, `String.format`
 //! directive analysis.
 
+use super::overloads::CalleeParams;
 use super::*;
 
 impl Checker {
@@ -450,10 +451,13 @@ impl Checker {
                 // consumed by `check_generic_call` to pre-seed the substitution.
                 self.check_generic_call(
                     name,
-                    &sig.type_params,
+                    CalleeParams {
+                        names: &sig.type_params,
+                        bounds: &sig.type_param_bounds,
+                        settled: &[],
+                    },
                     &sig.params,
                     &sig.ret,
-                    &sig.type_param_bounds,
                     tf,
                     args,
                     span,

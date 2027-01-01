@@ -1,7 +1,7 @@
 //! What a program reads from outside and what it sends: the rows of a query, the values bound to it, the body of
 //! an answer, a mail.
 
-use super::{refuses_at, run_limited, LIMIT_KIB, SMALL_KIB};
+use super::{refuses_at, LIMIT_KIB, SMALL_KIB};
 
 const DATABASE: [&str; 5] = [
     "Core.String",
@@ -178,7 +178,7 @@ fn a_large_mail_that_fits_is_sent() {
         dir.display()
     );
     for leg in [None, Some("--tree-walker")] {
-        let (out, code, err) = run_limited(LIMIT_KIB, "mail-fits", &imports, &body, leg);
+        let (out, code, err) = super::run_limited(LIMIT_KIB, "mail-fits", &imports, &body, leg);
         assert_eq!(
             (out.as_str(), code),
             ("before\nsent\n", 0),

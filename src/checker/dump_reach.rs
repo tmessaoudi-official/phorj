@@ -14,35 +14,79 @@ use crate::ast::{instanceof_table, ClassMember, Expr, Item, Program, Type};
 use crate::types::Ty;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-/// The classes, enums and interfaces `ty` names. A function value prints none.
-pub(super) fn names_of(ty: &Ty, out: &mut BTreeSet<String>) {
+/// The members of a union that are classes or interfaces, where there are two: a value of it is of either, and only the
+/// instance says which type arguments it was made with.
+pub fn classes_beside(members: &[Ty]) -> Vec<&str> {
+    let named = members.iter().filter_map(|t| match t {
+        Ty::Named(n, _) => Some(n.as_str()),
+        _ => None,
+    });
+    of_two(named.collect())
+}
+
+/// The same for a declared type.
+pub fn classes_written_beside(members: &[Type]) -> Vec<&str> {
+    let plain = |n: &str| {
+        let text = matches!(n, "string" | "bytes" | "decimal" | "Html" | "Attribute");
+        text || matches!(n, "int" | "float" | "bool" | "null" | "void" | "never")
+    };
+    let named = members.iter().filter_map(|t| match t {
+        Type::Named { name, .. } if !plain(name) => Some(name.as_str()),
+        _ => None,
+    });
+    of_two(named.collect())
+}
+
+fn of_two(names: Vec<&str>) -> Vec<&str> {
+    if names.len() < 2 {
+        return Vec::new();
+    }
+    names
+}
+
+/// The classes, enums and interfaces `ty` names, and those of them only an instance says the type arguments of: in a
+/// union beside another, or taken out of a value narrowed to a generic class. A function value prints none.
+pub(super) fn names_of(ty: &Ty, out: &mut BTreeSet<String>, beside: &mut BTreeSet<String>) {
+    if let Ty::Union(ts) = ty {
+        beside.extend(classes_beside(ts).into_iter().map(str::to_string));
+    }
     match ty {
         Ty::Named(n, args) => {
             out.insert(n.clone());
-            args.iter().for_each(|t| names_of(t, out));
+            if args.iter().any(|t| t.any(&|t| *t == Ty::Unknown)) {
+                beside.insert(n.clone());
+            }
+            args.iter().for_each(|t| names_of(t, out, beside));
         }
-        Ty::List(t) | Ty::FixedList(t, _) | Ty::Set(t) | Ty::Optional(t) => names_of(t, out),
+        Ty::List(t) | Ty::FixedList(t, _) | Ty::Set(t) | Ty::Optional(t) => {
+            names_of(t, out, beside)
+        }
         Ty::Map(k, v) => {
-            names_of(k, out);
-            names_of(v, out);
+            names_of(k, out, beside);
+            names_of(v, out, beside);
         }
         Ty::Tuple(ts, _) | Ty::Union(ts) | Ty::Intersection(ts) => {
-            ts.iter().for_each(|t| names_of(t, out));
+            ts.iter().for_each(|t| names_of(t, out, beside));
         }
         _ => {}
     }
 }
 
 /// The same for a declared type.
-fn names_in(ty: &Type, out: &mut BTreeSet<String>) {
+fn names_in(ty: &Type, out: &mut BTreeSet<String>, beside: &mut BTreeSet<String>) {
+    if let Type::Union(ts, _) = ty {
+        beside.extend(classes_written_beside(ts).into_iter().map(str::to_string));
+    }
     match ty {
         Type::Named { name, args, .. } => {
             out.insert(name.clone());
-            args.iter().for_each(|t| names_in(t, out));
+            args.iter().for_each(|t| names_in(t, out, beside));
         }
-        Type::Optional { inner: t, .. } | Type::FixedList { elem: t, .. } => names_in(t, out),
+        Type::Optional { inner: t, .. } | Type::FixedList { elem: t, .. } => {
+            names_in(t, out, beside)
+        }
         Type::Tuple(ts, ..) | Type::Union(ts, _) | Type::Intersection(ts, _) => {
-            ts.iter().for_each(|t| names_in(t, out));
+            ts.iter().for_each(|t| names_in(t, out, beside));
         }
         Type::Function { .. } | Type::Infer(_) | Type::Erased(..) => {}
     }
@@ -101,7 +145,13 @@ impl Binds {
         binds
     }
 
-    fn back(&self, first: Vec<CarryId>, own: &KeyFacts) -> HashSet<CarryId> {
+    /// The names in the types `id` is bound to.
+    pub(super) fn names(&self, id: &CarryId) -> impl Iterator<Item = &String> {
+        self.names.get(id).into_iter().flatten()
+    }
+
+    /// The type parameters whose values may come to stand for one of `first`.
+    pub(super) fn back(&self, first: Vec<CarryId>, own: &KeyFacts) -> HashSet<CarryId> {
         spread(first, own, |id| {
             self.from.get(id).cloned().unwrap_or_default()
         })
@@ -127,19 +177,25 @@ impl Binds {
     }
 
     /// The type parameters an instance has to say itself: those of the classes whose instances a dump may
-    /// print. `read`: those the renderer prints a value of.
+    /// print, or a comparison may meet. `read`: those the renderer prints a value of; `seen`: the names in
+    /// the types of values read elsewhere, of which those count that something else may stand behind.
     pub(super) fn held(
         &self,
         program: &Program,
         own: &KeyFacts,
         mut read: Vec<CarryId>,
+        seen: &BTreeSet<String>,
+        beside: BTreeSet<String>,
     ) -> Vec<CarryId> {
-        let printed = Printed::of(program);
+        let printed = Printed::of(program, beside);
+        let seen = printed.by(seen.iter().map(String::as_str).collect());
+        let seen: Vec<&str> = seen.into_iter().filter(|n| printed.hides(n)).collect();
         let mut met: BTreeSet<&str> = BTreeSet::new();
         loop {
             let asked = self.back(read.clone(), own);
             let names = asked.iter().filter_map(|id| self.names.get(id)).flatten();
-            let more = printed.by(names.map(String::as_str).collect());
+            let names = names.map(String::as_str).chain(seen.iter().copied());
+            let more = printed.by(names.collect());
             if more == met {
                 break;
             }
@@ -159,17 +215,19 @@ impl Binds {
 }
 
 /// What an instance of each class has in it, by the types its fields are declared with.
-struct Printed {
+pub(super) struct Printed {
     /// Every class or interface each class is an instance of.
     above: BTreeMap<String, Vec<String>>,
     /// The names in the field types of a class, a trait or an enum, and the traits it uses.
     fields: HashMap<String, BTreeSet<String>>,
     /// The classes that use each trait: `this` in a method of it is one of them.
     users: HashMap<String, Vec<String>>,
+    /// The classes in a union beside another, in a field or where a value is compared.
+    beside: BTreeSet<String>,
 }
 
 impl Printed {
-    fn of(program: &Program) -> Printed {
+    pub(super) fn of(program: &Program, mut beside: BTreeSet<String>) -> Printed {
         let mut fields: HashMap<String, BTreeSet<String>> = HashMap::new();
         let mut users: HashMap<String, Vec<String>> = HashMap::new();
         for item in &program.items {
@@ -179,7 +237,7 @@ impl Printed {
                 Item::Enum(e) => {
                     let names = fields.entry(e.name.clone()).or_default();
                     let payload = e.variants.iter().flat_map(|v| &v.fields);
-                    payload.for_each(|f| names_in(&f.ty, names));
+                    payload.for_each(|f| names_in(&f.ty, names, &mut beside));
                     continue;
                 }
                 _ => continue,
@@ -194,9 +252,11 @@ impl Printed {
             }
             for m in members {
                 match m {
-                    ClassMember::Field { ty, .. } => names_in(ty, names),
+                    ClassMember::Field { ty, .. } => names_in(ty, names, &mut beside),
                     ClassMember::Constructor { params, .. } => {
-                        params.iter().for_each(|p| names_in(&p.ty, names));
+                        params
+                            .iter()
+                            .for_each(|p| names_in(&p.ty, names, &mut beside));
                     }
                     ClassMember::Method(_) | ClassMember::Hook { .. } => {}
                 }
@@ -207,11 +267,36 @@ impl Printed {
             above,
             fields,
             users,
+            beside,
         }
     }
 
+    /// Whether a value of type `name` may be of another class, or of the same with other type arguments.
+    pub(super) fn hides(&self, name: &str) -> bool {
+        if self.beside.contains(name) {
+            return true;
+        }
+        let mut below = self.above.iter().filter(|(class, _)| *class != name);
+        below.any(|(_, above)| above.iter().any(|up| up == name))
+    }
+
+    /// Every class or interface `class` is an instance of.
+    pub(super) fn above(&self, class: &str) -> impl Iterator<Item = &str> {
+        let above = self.above.get(class).into_iter().flatten();
+        above.map(String::as_str)
+    }
+
     /// The classes and enums whose values one of the types `names` may have in it.
-    fn by<'a>(&'a self, names: Vec<&'a str>) -> BTreeSet<&'a str> {
+    pub(super) fn by<'a>(&'a self, names: Vec<&'a str>) -> BTreeSet<&'a str> {
+        self.walk(names).0
+    }
+
+    /// The names in the types of what a value of one of the types `names` may have in it, and those.
+    pub(super) fn typed<'a>(&'a self, names: Vec<&'a str>) -> HashSet<&'a str> {
+        self.walk(names).1
+    }
+
+    fn walk<'a>(&'a self, names: Vec<&'a str>) -> (BTreeSet<&'a str>, HashSet<&'a str>) {
         let mut below: HashMap<&str, Vec<&str>> = HashMap::new();
         for (class, above) in &self.above {
             for up in above {
@@ -241,6 +326,6 @@ impl Printed {
                 }
             }
         }
-        met
+        (met, seen)
     }
 }

@@ -23,7 +23,8 @@ pub(super) fn text(code: &str) -> Option<&'static str> {
              \x20 open class P { public mutable int x = 1; }\n\
              \x20 class Q extends P { public mutable string x = \"a\"; }\n\n\
              The methods of `P` read and write `x` as an `int`, also on a `Q`. Give it the same type, or\n\
-             another name. A property hook that can only be read may return a subtype.\n\n\
+             another name. A property hook that can only be read may return a subtype. A type that names a\n\
+             type parameter of `P` can be written again only where every class in between declares it.\n\n\
              A field a class declares and also gets from a trait is one field, so both texts must give it\n\
              the same type and visibility. A static field may come from one place only.\n\n\
              A constant keeps its type too, and a class gets it once: the class and its traits must give it\n\

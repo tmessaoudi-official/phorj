@@ -54,11 +54,14 @@ impl Lifter {
         let tmp = next_binder();
         let scope = super::super::enter_binder(&iter, array, &tmp);
         let start = declared.begin();
-        for b in binders {
+        let named = binders.iter().map(|b| {
             declared.insert(b.clone());
-        }
+            super::super::shapes::displace(b)
+        });
+        let named: Vec<_> = named.collect();
         let lifted = self.lift_block(body, declared);
         declared.end(start);
+        named.into_iter().rev().for_each(super::super::leave_binder);
         super::super::leave_binder(scope);
         let mut body = lifted?;
         body.insert(
